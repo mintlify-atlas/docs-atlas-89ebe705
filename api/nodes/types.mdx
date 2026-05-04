@@ -1,0 +1,202 @@
+---
+title: "Type AST nodes reference"
+description: "API reference for JavaParser type nodes: ClassOrInterfaceType, PrimitiveType, ArrayType, VoidType, VarType, WildcardType, and other type references."
+---
+
+Type nodes in `com.github.javaparser.ast.type` represent type _references_ — where a type is used in code, as opposed to where it is declared. They appear in field declarations, method return types, parameters, variable declarations, casts, instanceof checks, and generic type bounds.
+
+## ClassOrInterfaceType
+
+Represents a reference type like `String`, `List<Integer>`, or a fully qualified `com.example.Foo`.
+
+```java
+import com.github.javaparser.ast.type.ClassOrInterfaceType;
+
+cu.findAll(ClassOrInterfaceType.class).forEach(t -> {
+    t.getNameAsString();          // "String" or "List"
+    t.getTypeArguments();         // Optional<NodeList<Type>> — generic params
+    t.getScope();                 // Optional<ClassOrInterfaceType> — qualifier
+
+    // Check if a generic type
+    boolean isGeneric = t.getTypeArguments().isPresent();
+
+    // Modification
+    t.setName("ArrayList");
+    t.setTypeArguments(StaticJavaParser.parseClassOrInterfaceType("String"));
+});
+```
+
+### Building type references
+
+```java
+// Simple type
+ClassOrInterfaceType stringType = new ClassOrInterfaceType(null, "String");
+
+// With type arguments
+ClassOrInterfaceType listOfString = StaticJavaParser.parseClassOrInterfaceType(
+    "List<String>"
+);
+```
+
+## PrimitiveType
+
+Represents `int`, `boolean`, `double`, `byte`, `short`, `long`, `float`, or `char`.
+
+```java
+import com.github.javaparser.ast.type.PrimitiveType;
+
+cu.findAll(PrimitiveType.class).forEach(t -> {
+    t.getType();  // PrimitiveType.Primitive enum: INT, BOOLEAN, DOUBLE, etc.
+    t.asString(); // "int", "boolean", etc.
+
+    // Boxed type
+    ClassOrInterfaceType boxed = t.toBoxedType(); // "Integer", "Boolean", etc.
+});
+
+// Construct
+PrimitiveType intType = PrimitiveType.intType();
+PrimitiveType boolType = new PrimitiveType(PrimitiveType.Primitive.BOOLEAN);
+```
+
+## ArrayType
+
+Represents an array type like `int[]` or `String[][]`.
+
+```java
+import com.github.javaparser.ast.type.ArrayType;
+
+cu.findAll(ArrayType.class).forEach(t -> {
+    t.getComponentType();  // the element type (may itself be an ArrayType for multi-dim)
+    t.getAnnotations();    // annotations on the array level
+});
+
+// int[][] parsed example
+Type type = StaticJavaParser.parseType("int[][]");
+// type instanceof ArrayType, componentType instanceof ArrayType
+```
+
+## VoidType
+
+Represents `void` in method return types.
+
+```java
+import com.github.javaparser.ast.type.VoidType;
+
+cu.findAll(MethodDeclaration.class).forEach(m -> {
+    if (m.getType() instanceof VoidType) {
+        System.out.println(m.getNameAsString() + " returns void");
+    }
+});
+```
+
+## VarType
+
+Represents the `var` keyword (Java 10+) in local variable declarations.
+
+```java
+import com.github.javaparser.ast.type.VarType;
+
+cu.findAll(VarType.class).forEach(t -> {
+    System.out.println("var used at: " + t.getRange());
+    // With symbol solver: resolve to the actual inferred type
+    // t.resolve() requires JavaSymbolSolver
+});
+```
+
+## WildcardType
+
+Represents `?`, `? extends Foo`, or `? super Bar` in generic type arguments.
+
+```java
+import com.github.javaparser.ast.type.WildcardType;
+
+cu.findAll(WildcardType.class).forEach(t -> {
+    t.getExtendedType();   // Optional<ReferenceType> — upper bound
+    t.getSuperType();      // Optional<ReferenceType> — lower bound
+    // Unbounded: both are empty
+});
+```
+
+## IntersectionType
+
+Represents a type intersection `A & B` as used in type bounds.
+
+```java
+import com.github.javaparser.ast.type.IntersectionType;
+
+cu.findAll(IntersectionType.class).forEach(t -> {
+    t.getElements();  // NodeList<ReferenceType>
+});
+```
+
+## UnionType
+
+Represents a multi-catch type `IOException | SQLException` in catch clauses.
+
+```java
+import com.github.javaparser.ast.type.UnionType;
+
+cu.findAll(UnionType.class).forEach(t -> {
+    t.getElements();  // NodeList<ReferenceType>
+});
+```
+
+## TypeParameter
+
+Represents a type parameter declaration like `T extends Comparable<T>` in a class or method signature.
+
+```java
+import com.github.javaparser.ast.type.TypeParameter;
+
+cu.findAll(TypeParameter.class).forEach(tp -> {
+    tp.getNameAsString();  // "T"
+    tp.getTypeBound();     // NodeList<ClassOrInterfaceType> — extends bounds
+});
+```
+
+## Checking and converting types
+
+Any `Type` node exposes `isXxx()` predicates and corresponding `asXxx()` casts:
+
+```java
+Type t = method.getType();
+
+if (t.isPrimitiveType()) {
+    PrimitiveType pt = t.asPrimitiveType();
+    System.out.println(pt.getType()); // INT, BOOLEAN, etc.
+}
+
+if (t.isClassOrInterfaceType()) {
+    ClassOrInterfaceType cit = t.asClassOrInterfaceType();
+    System.out.println(cit.getNameAsString());
+}
+
+if (t.isArrayType()) {
+    ArrayType at = t.asArrayType();
+    System.out.println(at.getComponentType().asString());
+}
+
+if (t.isVoidType())    { /* void */ }
+if (t.isVarType())     { /* var */ }
+if (t.isWildcardType()) { /* ? */ }
+
+// Describe the type as a string (works for all type nodes)
+String typeString = t.asString(); // "int", "List<String>", "void", etc.
+```
+
+## Resolving types with symbol solver
+
+With `JavaSymbolSolver` configured, you can resolve a `Type` node to its fully qualified `ResolvedType`:
+
+```java
+import com.github.javaparser.resolution.types.ResolvedType;
+
+cu.findAll(MethodDeclaration.class).forEach(m -> {
+    try {
+        ResolvedType resolved = m.getType().resolve();
+        System.out.println(resolved.describe()); // "java.util.List<java.lang.String>"
+    } catch (Exception e) {
+        // type unresolvable
+    }
+});
+```

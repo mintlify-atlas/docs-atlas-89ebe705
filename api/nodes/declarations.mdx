@@ -1,0 +1,209 @@
+---
+title: "Declaration AST nodes reference"
+description: "API reference for JavaParser body declaration nodes: ClassOrInterfaceDeclaration, MethodDeclaration, FieldDeclaration, ConstructorDeclaration, and EnumDeclaration."
+---
+
+Declaration nodes in the `com.github.javaparser.ast.body` package represent everything that can be declared inside a type or at the top level of a Java file. This page documents the most commonly used declaration classes and their key methods.
+
+## ClassOrInterfaceDeclaration
+
+Represents a `class` or `interface` declaration (but not enum, record, or annotation).
+
+```java
+import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+
+ClassOrInterfaceDeclaration cls = cu.findFirst(
+    ClassOrInterfaceDeclaration.class
+).orElseThrow();
+
+// Identity
+cls.getNameAsString();          // "MyClass"
+cls.isInterface();              // false for class, true for interface
+cls.isAbstract();
+cls.isFinal();
+cls.isPublic();
+
+// Inheritance
+cls.getExtendedTypes();         // NodeList<ClassOrInterfaceType>
+cls.getImplementedTypes();      // NodeList<ClassOrInterfaceType>
+cls.getTypeParameters();        // NodeList<TypeParameter>
+
+// Members
+cls.getMethods();               // NodeList<MethodDeclaration>
+cls.getConstructors();          // NodeList<ConstructorDeclaration>
+cls.getFields();                // NodeList<FieldDeclaration>
+cls.getMembers();               // all body members
+
+// Modification
+cls.addMethod("toString", Modifier.Keyword.PUBLIC);
+cls.addField("String", "name", Modifier.Keyword.PRIVATE);
+cls.addImplementedType("Serializable");
+```
+
+## MethodDeclaration
+
+Represents an instance or static method.
+
+```java
+import com.github.javaparser.ast.body.MethodDeclaration;
+
+MethodDeclaration method = cu.findFirst(MethodDeclaration.class).orElseThrow();
+
+// Signature
+method.getNameAsString();         // "greet"
+method.getType();                 // return type (e.g., VoidType)
+method.getParameters();           // NodeList<Parameter>
+method.getThrownExceptions();     // NodeList<ReferenceType>
+method.getTypeParameters();       // generic type params
+
+// Modifiers
+method.isPublic();
+method.isStatic();
+method.isAbstract();
+method.getAccessSpecifier();      // PUBLIC, PRIVATE, PROTECTED, or NONE
+
+// Body (absent for abstract/interface methods)
+Optional<BlockStmt> body = method.getBody();
+
+// Annotations
+boolean deprecated = method.isAnnotationPresent("Deprecated");
+method.addAnnotation("Override");
+method.addMarkerAnnotation("Deprecated");
+
+// Modification
+method.setName("newName");
+method.setPublic(true);
+method.setBody(StaticJavaParser.parseBlock("{ return null; }"));
+```
+
+## ConstructorDeclaration
+
+Represents a constructor.
+
+```java
+import com.github.javaparser.ast.body.ConstructorDeclaration;
+
+ConstructorDeclaration ctor = cu.findFirst(
+    ConstructorDeclaration.class
+).orElseThrow();
+
+ctor.getNameAsString();       // same as the class name
+ctor.getParameters();
+ctor.getBody();               // always present (not Optional)
+ctor.getThrownExceptions();
+```
+
+## FieldDeclaration
+
+Represents one or more variable declarations sharing a common type (e.g., `private int x, y;`).
+
+```java
+import com.github.javaparser.ast.body.FieldDeclaration;
+import com.github.javaparser.ast.body.VariableDeclarator;
+
+cls.findAll(FieldDeclaration.class).forEach(field -> {
+    field.isPrivate();
+    field.isFinal();
+    field.getCommonType();  // type shared by all variables in this declaration
+
+    field.getVariables().forEach(var -> {
+        var.getNameAsString();         // variable name
+        var.getType();                 // the type (may differ per variable if using var)
+        var.getInitializer();          // Optional<Expression>
+    });
+});
+```
+
+## EnumDeclaration
+
+Represents an `enum` type.
+
+```java
+import com.github.javaparser.ast.body.EnumDeclaration;
+import com.github.javaparser.ast.body.EnumConstantDeclaration;
+
+EnumDeclaration enumDecl = cu.findFirst(EnumDeclaration.class).orElseThrow();
+
+enumDecl.getNameAsString();
+enumDecl.getEntries();           // NodeList<EnumConstantDeclaration>
+enumDecl.getImplementedTypes();  // NodeList<ClassOrInterfaceType>
+enumDecl.getMembers();           // methods, fields, constructors
+
+enumDecl.getEntries().forEach(entry -> {
+    entry.getNameAsString();     // constant name
+    entry.getArguments();        // constructor arguments
+    entry.getClassBody();        // optional class body
+});
+```
+
+## RecordDeclaration
+
+Represents a `record` (Java 16+).
+
+```java
+import com.github.javaparser.ast.body.RecordDeclaration;
+
+RecordDeclaration record = cu.findFirst(RecordDeclaration.class).orElseThrow();
+
+record.getNameAsString();
+record.getParameters();          // record components (the "header")
+record.getImplementedTypes();
+record.getMembers();
+
+// Access a record component
+record.getParameters().forEach(comp -> {
+    comp.getNameAsString();   // component name
+    comp.getType();           // component type
+});
+```
+
+## AnnotationDeclaration
+
+Represents a `@interface` annotation type.
+
+```java
+import com.github.javaparser.ast.body.AnnotationDeclaration;
+import com.github.javaparser.ast.body.AnnotationMemberDeclaration;
+
+AnnotationDeclaration ann = cu.findFirst(
+    AnnotationDeclaration.class
+).orElseThrow();
+
+ann.getNameAsString();
+ann.getMembers();               // annotation element declarations
+
+cu.findAll(AnnotationMemberDeclaration.class).forEach(elem -> {
+    elem.getNameAsString();     // element name
+    elem.getType();             // element type
+    elem.getDefaultValue();     // Optional<Expression>
+});
+```
+
+## CompactConstructorDeclaration
+
+Represents the compact constructor syntax in records:
+
+```java
+import com.github.javaparser.ast.body.CompactConstructorDeclaration;
+
+cu.findFirst(CompactConstructorDeclaration.class).ifPresent(cc -> {
+    cc.getNameAsString();   // same as the record name
+    cc.getBody();
+    cc.isPublic();
+});
+```
+
+## Parameter
+
+Represents a method or constructor parameter.
+
+```java
+import com.github.javaparser.ast.body.Parameter;
+
+method.getParameters().forEach(p -> {
+    p.getNameAsString();    // parameter name
+    p.getType();            // parameter type
+    p.isVarArgs();          // true if the last parameter is varargs
+    p.getAnnotations();     // parameter annotations
+});
+```

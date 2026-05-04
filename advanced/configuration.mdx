@@ -1,0 +1,165 @@
+---
+title: "Configuring JavaParser with ParserConfiguration"
+description: "Set language level, character encoding, token storage, lexical preservation, symbol resolver, and custom processors via ParserConfiguration."
+---
+
+`ParserConfiguration` is the central control object for JavaParser. It lets you set the target Java language level, choose character encoding, enable lexical preservation, attach a symbol resolver, and register custom pre/post-processing hooks. This page documents every configuration option with the corresponding API call.
+
+## Default configuration
+
+A `new ParserConfiguration()` uses these defaults:
+
+| Option | Default |
+|---|---|
+| Language level | `POPULAR` (currently Java 11) |
+| Character encoding | UTF-8 |
+| Store tokens | `true` |
+| Attribute comments | `true` |
+| Lexical preservation | `false` |
+| Preprocess Unicode escapes | `false` |
+| Detect original line separator | `true` |
+| Tab size | 1 column per tab |
+
+## Applying configuration
+
+For `JavaParser` instances, pass the configuration to the constructor:
+
+```java
+import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParserConfiguration;
+
+ParserConfiguration config = new ParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+JavaParser parser = new JavaParser(config);
+```
+
+For `StaticJavaParser`, set the thread-local configuration once:
+
+```java
+import com.github.javaparser.StaticJavaParser;
+
+StaticJavaParser.getParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+```
+
+All configuration methods return `this`, enabling method chaining.
+
+## Language level
+
+The language level controls which Java features the parser validates. Setting it to a specific version rejects constructs from later versions.
+
+```java
+config.setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+```
+
+Available constants (all in `ParserConfiguration.LanguageLevel`):
+
+| Constant | Java version |
+|---|---|
+| `JAVA_1_0` through `JAVA_9` | Java 1.0–9 |
+| `JAVA_10` | Java 10 |
+| `JAVA_10_PREVIEW` | Java 10 with preview features |
+| `JAVA_11` through `JAVA_25` | Java 11–25 |
+| `JAVA_12_PREVIEW` through `JAVA_17_PREVIEW` | Preview variants |
+| `POPULAR` | Alias for `JAVA_11` (the most-used LTS) |
+| `CURRENT` | Alias for `JAVA_25` (latest supported) |
+| `BLEEDING_EDGE` | Alias for `JAVA_25` |
+| `RAW` (`null`) | No validation or post-processing — fastest parsing |
+
+<Note>
+  `RAW` (`null`) disables all language-level validation and post-processing. It is the fastest mode but may accept invalid Java or produce incorrect ASTs for version-specific constructs like `var` or `yield`.
+</Note>
+
+## Character encoding
+
+By default, JavaParser reads files as UTF-8. Change this to match files that use a different encoding:
+
+```java
+import java.nio.charset.StandardCharsets;
+
+config.setCharacterEncoding(StandardCharsets.ISO_8859_1);
+```
+
+## Token storage
+
+By default, the full token stream is stored alongside each AST node. This enables `node.getTokenRange()` and comment attribution. Disable it if you don't need tokens and want to reduce memory usage:
+
+```java
+config.setStoreTokens(false);
+// Note: disabling token storage also disables comment attribution
+```
+
+## Comment attribution
+
+When enabled (the default), JavaParser's `CommentsInserter` processor assigns each comment to the AST node it most likely belongs to. Disable it if you parse comments separately or don't need them attributed:
+
+```java
+config.setAttributeComments(false);
+```
+
+## Lexical preservation
+
+Enabling lexical preservation causes `LexicalPreservingPrinter` to be set up automatically on every parsed `CompilationUnit`, so you can print with original formatting preserved:
+
+```java
+config.setLexicalPreservationEnabled(true);
+```
+
+This is equivalent to calling `LexicalPreservingPrinter.setup(cu)` manually after each parse. See [Lexical preservation](/guides/lexical-preservation) for usage details.
+
+## Symbol resolver
+
+Attach a `JavaSymbolSolver` to enable type resolution and symbol lookup:
+
+```java
+import com.github.javaparser.symbolsolver.JavaSymbolSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+
+CombinedTypeSolver typeSolver = new CombinedTypeSolver(new ReflectionTypeSolver());
+config.setSymbolResolver(new JavaSymbolSolver(typeSolver));
+```
+
+See [Symbol resolution](/guides/symbol-resolution) and [Type solvers](/advanced/type-solvers) for full setup instructions.
+
+## Unicode escape preprocessing
+
+When enabled, unicode escapes (`\uXXXX`) in the source file are resolved before parsing. The resulting AST contains the actual Unicode characters, but source positions still reference the original file offsets:
+
+```java
+config.setPreprocessUnicodeEscapes(true);
+```
+
+## Tab size
+
+Controls how many columns a tab character advances the column counter. This affects position information (line/column) stored in AST nodes:
+
+```java
+config.setTabSize(4); // treat tabs as 4 spaces for position tracking
+```
+
+## Complete example
+
+```java
+import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.symbolsolver.JavaSymbolSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.*;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+
+CombinedTypeSolver typeSolver = new CombinedTypeSolver(
+    new ReflectionTypeSolver(),
+    new JavaParserTypeSolver(new File("src/main/java"))
+);
+
+ParserConfiguration config = new ParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21)
+    .setCharacterEncoding(StandardCharsets.UTF_8)
+    .setSymbolResolver(new JavaSymbolSolver(typeSolver))
+    .setLexicalPreservationEnabled(true)
+    .setStoreTokens(true)
+    .setTabSize(4);
+
+JavaParser parser = new JavaParser(config);
+```

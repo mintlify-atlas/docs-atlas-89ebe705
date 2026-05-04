@@ -1,0 +1,124 @@
+---
+title: "Preserving original formatting with LexicalPreservingPrinter"
+description: "Use LexicalPreservingPrinter to apply targeted AST changes while keeping original whitespace, comments, and formatting intact in all unchanged regions."
+---
+
+The `LexicalPreservingPrinter` lets you modify an AST and print the result while preserving the original file's formatting in all unchanged regions. Only the parts of the source you actually modify are regenerated; everything else — whitespace, blank lines, comments, trailing commas — comes back exactly as it appeared in the original file.
+
+This makes it the right choice for code refactoring tools, linters that auto-fix, and any scenario where minimal diffs in version control matter.
+
+## How it works
+
+When you call `LexicalPreservingPrinter.setup(node)`, it attaches an AST observer to every node in the subtree. The observer records the token text that corresponds to each node at parse time. When you print later, it replays the original token text for unchanged nodes and regenerates text only for nodes that were modified or added.
+
+## Basic usage
+
+<Steps>
+  <Step title="Parse the source">
+    Parse the Java source normally with `StaticJavaParser` or `JavaParser`.
+
+    ```java
+    import com.github.javaparser.StaticJavaParser;
+    import com.github.javaparser.ast.CompilationUnit;
+
+    CompilationUnit cu = StaticJavaParser.parse(
+        Paths.get("src/main/java/com/example/Service.java")
+    );
+    ```
+  </Step>
+
+  <Step title="Set up lexical preservation">
+    Call `LexicalPreservingPrinter.setup()` **before** making any changes. This captures the original token text.
+
+    ```java
+    import com.github.javaparser.printer.lexicalpreservation.LexicalPreservingPrinter;
+
+    LexicalPreservingPrinter.setup(cu);
+    ```
+
+    <Warning>
+      You must call `setup()` before any modifications. If you call it after changing the AST, the baseline will be incomplete and output may be incorrect.
+    </Warning>
+  </Step>
+
+  <Step title="Modify the AST">
+    Make any changes using the normal AST mutation API — rename nodes, add/remove imports, change modifiers, insert statements, etc.
+
+    ```java
+    import com.github.javaparser.ast.body.MethodDeclaration;
+
+    // Make every package-private method public
+    cu.findAll(MethodDeclaration.class,
+            m -> !m.isPublic() && !m.isPrivate() && !m.isProtected())
+        .forEach(m -> m.setPublic(true));
+    ```
+  </Step>
+
+  <Step title="Print the result">
+    Call `LexicalPreservingPrinter.print()` to get the modified source with original formatting preserved in unchanged sections.
+
+    ```java
+    String result = LexicalPreservingPrinter.print(cu);
+    System.out.println(result);
+    ```
+  </Step>
+</Steps>
+
+## Enabling via ParserConfiguration
+
+Instead of calling `setup()` manually, you can enable lexical preservation in `ParserConfiguration` so it is applied automatically after every parse:
+
+```java
+import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.printer.lexicalpreservation.LexicalPreservingPrinter;
+
+StaticJavaParser.getParserConfiguration()
+    .setLexicalPreservationEnabled(true);
+
+// Now every parse() call automatically sets up lexical preservation
+CompilationUnit cu = StaticJavaParser.parse(
+    Paths.get("MyClass.java")
+);
+
+// Modify and print
+cu.findAll(MethodDeclaration.class)
+  .forEach(m -> m.addAnnotation("SuppressWarnings"));
+
+String result = LexicalPreservingPrinter.print(cu);
+```
+
+## Complete example: renaming a method
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.printer.lexicalpreservation.LexicalPreservingPrinter;
+import java.nio.file.Paths;
+
+// 1. Parse
+CompilationUnit cu = StaticJavaParser.parse(Paths.get("MyClass.java"));
+
+// 2. Set up BEFORE any changes
+LexicalPreservingPrinter.setup(cu);
+
+// 3. Rename the method
+cu.findFirst(MethodDeclaration.class,
+        m -> m.getNameAsString().equals("oldName"))
+    .ifPresent(m -> m.setName("newName"));
+
+// 4. Print — only the method name token changed; everything else is original
+String modified = LexicalPreservingPrinter.print(cu);
+System.out.println(modified);
+```
+
+## Limitations
+
+- **Newly created nodes** have no original token text, so they are pretty-printed using default formatting rules.
+- **Major restructuring** (e.g., moving a node from one parent to another) may produce unexpected output because the token map is relative to the original position.
+- `LexicalPreservingPrinter` does not support modifying comments in all cases; use the pretty printer if comment placement is critical.
+
+<Tip>
+  When writing modified source back to disk, consider using `Files.writeString(path, LexicalPreservingPrinter.print(cu), StandardCharsets.UTF_8)` to ensure the character encoding matches the original file.
+</Tip>

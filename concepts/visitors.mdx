@@ -1,0 +1,241 @@
+---
+title: "Visitor pattern for AST traversal"
+description: "Understand JavaParser's four visitor types — VoidVisitorAdapter, GenericVisitorAdapter, ModifierVisitor, and TreeVisitor — and when to use each one."
+---
+
+JavaParser uses the **visitor pattern** to separate AST traversal logic from the node classes themselves. Instead of adding analysis or transformation methods directly to `Node` subclasses, you write a visitor class with a `visit()` method for each node type you care about. The pattern scales cleanly: you only override the methods you need, and the rest fall through to default implementations that recurse into children.
+
+## Choosing the right visitor
+
+<CardGroup cols={2}>
+  <Card title="VoidVisitorAdapter" icon="eye">
+    Read the AST without changing it or returning a value. The most common choice for analysis and reporting.
+  </Card>
+  <Card title="GenericVisitorAdapter" icon="arrow-right-arrow-left">
+    Read the AST and return a value from each visited node. Useful when you need to compute or extract a result from a subtree.
+  </Card>
+  <Card title="ModifierVisitor" icon="pen">
+    Modify the AST in-place. Override a `visit()` method and return the (possibly replaced) node. Return `null` to delete the node.
+  </Card>
+  <Card title="TreeVisitor" icon="sitemap">
+    Simple callback-based walker without the visitor ceremony. Useful when you want to apply a single action to every node.
+  </Card>
+</CardGroup>
+
+| Visitor | Returns value? | Modifies tree? | Recurses by default? |
+|---|---|---|---|
+| `VoidVisitorAdapter` | No | No | Yes — via `super.visit()` |
+| `GenericVisitorAdapter` | Yes | No | Yes — via `super.visit()` |
+| `ModifierVisitor` | Returns replaced node | Yes | Yes — via `super.visit()` |
+| `TreeVisitor` | No | No | Yes — always |
+
+## VoidVisitorAdapter
+
+`VoidVisitorAdapter<A>` is the standard read-only visitor. Extend it and override the `visit()` methods for the node types you want to inspect. Each override receives the node and an argument `A` of your choice (often `null`, or a context object such as a list you're collecting into).
+
+The **second type parameter `A`** is a user-defined argument that flows unchanged into every `visit()` call. Use it to pass state without a field on the visitor.
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
+import java.util.ArrayList;
+import java.util.List;
+
+// Collect the names of all methods in the file
+class MethodNameCollector extends VoidVisitorAdapter<List<String>> {
+
+    @Override
+    public void visit(MethodDeclaration n, List<String> collector) {
+        collector.add(n.getNameAsString());
+        // Call super so child nodes are also visited
+        super.visit(n, collector);
+    }
+}
+
+CompilationUnit cu = StaticJavaParser.parse(
+    "class Foo { void a() {} void b() { int x = 1; } }"
+);
+
+List<String> names = new ArrayList<>();
+new MethodNameCollector().visit(cu, names);
+System.out.println(names); // [a, b]
+```
+
+<Note>
+  Always call `super.visit(n, arg)` at the end of your override unless you deliberately want to stop recursion into child nodes. Forgetting `super.visit()` is the most common cause of visitors that silently miss nested constructs.
+</Note>
+
+### Passing context through the argument
+
+The `arg` parameter lets you pass mutable state downward without relying on instance fields, which is especially useful when running visitors concurrently.
+
+```java
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import java.util.HashMap;
+import java.util.Map;
+
+// Count how many times each method name is called
+class CallCounter extends VoidVisitorAdapter<Map<String, Integer>> {
+
+    @Override
+    public void visit(MethodCallExpr n, Map<String, Integer> counts) {
+        counts.merge(n.getNameAsString(), 1, Integer::sum);
+        super.visit(n, counts);
+    }
+}
+
+Map<String, Integer> counts = new HashMap<>();
+new CallCounter().visit(cu, counts);
+counts.forEach((name, count) ->
+    System.out.println(name + " called " + count + " time(s)")
+);
+```
+
+## GenericVisitorAdapter
+
+`GenericVisitorAdapter<R, A>` is like `VoidVisitorAdapter` except every `visit()` method returns a value of type `R`. Override only the methods for node types that should produce a result; the default implementation returns `null`.
+
+```java
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.visitor.GenericVisitorAdapter;
+
+// Return the line number of the first public method found
+class FirstPublicMethodLine extends GenericVisitorAdapter<Integer, Void> {
+
+    @Override
+    public Integer visit(MethodDeclaration n, Void arg) {
+        if (n.isPublic()) {
+            return n.getBegin()
+                    .map(pos -> pos.line)
+                    .orElse(-1);
+        }
+        // Fall through to children
+        return super.visit(n, arg);
+    }
+}
+
+Integer line = cu.accept(new FirstPublicMethodLine(), null);
+System.out.println("First public method at line: " + line);
+```
+
+<Tip>
+  `super.visit(n, arg)` in `GenericVisitorAdapter` returns the first non-null result found among child nodes. If no child returns a value, it returns `null`.
+</Tip>
+
+## ModifierVisitor
+
+`ModifierVisitor<A>` lets you transform the AST. Each `visit()` method receives the current node and returns the node that should take its place. Return the same node (modified or not) to keep it, return a different node to replace it, or return `null` to remove it from the tree.
+
+```java
+import com.github.javaparser.ast.expr.IntegerLiteralExpr;
+import com.github.javaparser.ast.visitor.ModifierVisitor;
+import com.github.javaparser.ast.visitor.Visitable;
+
+// Double every integer literal in the AST
+class IntegerDoubler extends ModifierVisitor<Void> {
+
+    @Override
+    public Visitable visit(IntegerLiteralExpr n, Void arg) {
+        int value = n.asInt();
+        return new IntegerLiteralExpr(value * 2);
+    }
+}
+
+CompilationUnit cu = StaticJavaParser.parse(
+    "class Calc { int answer() { return 21; } }"
+);
+cu.accept(new IntegerDoubler(), null);
+System.out.println(cu); // … return 42; …
+```
+
+### Removing nodes
+
+Returning `null` from a `ModifierVisitor` visit removes the node from its parent. If the parent requires that property to be non-null, the parent itself is removed instead.
+
+```java
+import com.github.javaparser.ast.stmt.AssertStmt;
+
+// Strip all assert statements
+class AssertRemover extends ModifierVisitor<Void> {
+
+    @Override
+    public Visitable visit(AssertStmt n, Void arg) {
+        return null; // delete
+    }
+}
+
+cu.accept(new AssertRemover(), null);
+```
+
+<Note>
+  `ModifierVisitor` still calls `super.visit()` internally for every node type you do not override, ensuring children are processed. If you override a node type, call `super.visit(n, arg)` to continue the traversal into children before applying your transformation — or skip it if you want to replace the entire subtree without descending.
+</Note>
+
+## TreeVisitor (simple walk)
+
+`TreeVisitor` in `com.github.javaparser.ast.visitor` is a simple callback-based walker. It is less flexible than the visitor classes above but requires less boilerplate when you want to apply the same action to every node.
+
+```java
+import com.github.javaparser.ast.visitor.TreeVisitor;
+
+// Print every node's class name in pre-order
+new TreeVisitor() {
+    @Override
+    public void process(Node node) {
+        System.out.println(node.getClass().getSimpleName());
+    }
+}.visitPreOrder(cu);
+```
+
+`TreeVisitor` also offers `visitPostOrder`, `visitBreadthFirst`, `visitDirectChildren`, and `visitLeavesFirst`.
+
+## Invoking a visitor
+
+You can run a visitor in two equivalent ways:
+
+```java
+MyVisitor visitor = new MyVisitor();
+
+// Option 1 — call accept() on the root node
+cu.accept(visitor, myArgument);
+
+// Option 2 — call visit() on the visitor directly
+visitor.visit(cu, myArgument);
+```
+
+Both are equivalent. `accept()` is idiomatic and reads naturally when chaining.
+
+## A complete example: finding unused private methods
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
+import java.util.*;
+
+CompilationUnit cu = StaticJavaParser.parse(sourceCode);
+
+// Pass 1: collect all private method names
+Set<String> privateMethods = new HashSet<>();
+cu.findAll(MethodDeclaration.class,
+        m -> m.isPrivate())
+    .forEach(m -> privateMethods.add(m.getNameAsString()));
+
+// Pass 2: collect all called method names
+Set<String> calledMethods = new HashSet<>();
+new VoidVisitorAdapter<Void>() {
+    @Override
+    public void visit(MethodCallExpr n, Void arg) {
+        calledMethods.add(n.getNameAsString());
+        super.visit(n, arg);
+    }
+}.visit(cu, null);
+
+// Unused = declared private but never called
+privateMethods.removeAll(calledMethods);
+System.out.println("Potentially unused private methods: " + privateMethods);
+```

@@ -1,133 +1,96 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "JavaParser: Java Source Code Parsing & AST Library"
+description: "Parse, analyze, and transform Java source code (Java 1.0–25) with a rich Abstract Syntax Tree API, symbol resolution, and lexical-preserving code generation."
 ---
 
-## Setting up
+JavaParser is an open-source Java library that parses Java source code and builds a rich, traversable Abstract Syntax Tree (AST). With support for all Java versions from 1.0 through Java 25 (including preview features), it enables code analysis, transformation, generation, and static analysis tooling — all from within your Java application.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Parse your first Java file and traverse the AST in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Add JavaParser to your Maven or Gradle project.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Core Concepts" icon="book" href="/concepts/ast-overview">
+    Understand how the AST is structured and how to navigate it.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/java-parser">
+    Explore the complete public API for parsing and AST manipulation.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What you can do with JavaParser
 
-Everything you need to create world-class documentation.
+JavaParser gives you programmatic access to Java source code as a structured tree of typed nodes. You can read, analyze, modify, and regenerate Java code — all without string manipulation.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="Parse Java code" icon="file-code" href="/guides/parsing-java-code">
+    Parse compilation units, expressions, statements, and more from strings, files, or streams.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Traverse the AST" icon="sitemap" href="/guides/traversing-ast">
+    Walk the tree using the visitor pattern — VoidVisitor, GenericVisitor, or ModifierVisitor.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Modify source code" icon="pen" href="/guides/modifying-ast">
+    Add, remove, or change AST nodes and print the updated source back out.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="Resolve symbols" icon="magnifying-glass" href="/guides/symbol-resolution">
+    Determine types, find declarations, and resolve references with JavaSymbolSolver.
   </Card>
-</Columns>
+  <Card title="Preserve formatting" icon="align-left" href="/guides/lexical-preservation">
+    Make targeted code changes with minimal diff using LexicalPreservingPrinter.
+  </Card>
+  <Card title="Multiple output formats" icon="arrows-to-circle" href="/guides/pretty-printing">
+    Output code as Java, XML, YAML, or DOT graph format.
+  </Card>
+</CardGroup>
 
-## Make your content agent ready
+## Get started
 
-Make your docs work for humans and AI agents alike.
+<Steps>
+  <Step title="Add the dependency">
+    Add `javaparser-symbol-solver-core` (includes both parser and symbol solver) to your Maven or Gradle build.
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
+    ```xml pom.xml
+    <dependency>
+        <groupId>com.github.javaparser</groupId>
+        <artifactId>javaparser-symbol-solver-core</artifactId>
+        <version>3.28.0</version>
+    </dependency>
+    ```
+  </Step>
+  <Step title="Parse Java source">
+    Use `StaticJavaParser` for quick one-off parsing or `JavaParser` for repeated use with shared configuration.
 
-## Need inspiration?
+    ```java
+    CompilationUnit cu = StaticJavaParser.parse("class Hello { }");
+    ```
+  </Step>
+  <Step title="Traverse and inspect the AST">
+    Implement a visitor to walk the tree and extract information from any node type.
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    ```java
+    cu.accept(new VoidVisitorAdapter<Void>() {
+        @Override
+        public void visit(MethodDeclaration md, Void arg) {
+            super.visit(md, arg);
+            System.out.println("Method: " + md.getName());
+        }
+    }, null);
+    ```
+  </Step>
+  <Step title="Modify and print">
+    Change any node and use the pretty printer or lexical-preserving printer to output the result.
+
+    ```java
+    LexicalPreservingPrinter.setup(cu);
+    cu.findAll(MethodDeclaration.class)
+      .forEach(m -> m.setPublic(true));
+    System.out.println(LexicalPreservingPrinter.print(cu));
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  JavaParser is available under the LGPL-3 and Apache 2.0 licenses — use whichever suits your project.
+</Note>

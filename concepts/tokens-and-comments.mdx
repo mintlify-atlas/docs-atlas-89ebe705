@@ -1,0 +1,181 @@
+---
+title: "Tokens and comments in the AST"
+description: "Learn how JavaParser exposes lexical tokens and comment nodes — line, block, and Javadoc — and how to traverse, read, and attach comments to AST nodes."
+---
+
+JavaParser works at two levels simultaneously: the **AST level** (typed node objects like `MethodDeclaration`) and the **token level** (individual lexical units like keywords, identifiers, and punctuation). Comments sit at the intersection of both — they are attached to AST nodes for easy access but also exist as first-class token sequences. This page explains both layers so you can work with raw tokens when needed and handle comments correctly when modifying source code.
+
+## Lexical tokens: JavaToken
+
+Every piece of source text that JavaParser sees is represented as a `JavaToken`. A token has:
+
+- A **kind** (an integer constant from `GeneratedJavaParserConstants`, e.g., `IDENTIFIER`, `PUBLIC`, `LPAREN`)
+- A **text** value (the raw characters)
+- Optional **previous** and **next** pointers forming a doubly-linked list across the entire file
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.JavaToken;
+import com.github.javaparser.ast.CompilationUnit;
+
+CompilationUnit cu = StaticJavaParser.parse(
+    "public class Hello { public void greet() {} }"
+);
+
+// Walk all tokens in the file
+cu.getTokenRange().ifPresent(range -> {
+    for (JavaToken token : range) {
+        System.out.printf("%-15s %s%n",
+            token.getCategory(),  // e.g., KEYWORD, IDENTIFIER, SEPARATOR
+            token.getText()
+        );
+    }
+});
+```
+
+<Note>
+  Tokens are only available when `ParserConfiguration.setStoreTokens(true)` (the default). If you set it to `false` for performance, token iteration and `getTokenRange()` will not work.
+</Note>
+
+## TokenRange
+
+A `TokenRange` is a contiguous slice of the token stream. Every parsed AST node exposes its token range via `node.getTokenRange()`, which returns `Optional<TokenRange>`.
+
+```java
+import com.github.javaparser.TokenRange;
+import com.github.javaparser.ast.body.MethodDeclaration;
+
+MethodDeclaration method = cu.findFirst(MethodDeclaration.class).orElseThrow();
+
+method.getTokenRange().ifPresent(range -> {
+    // The first token in this method's source span
+    System.out.println("First token: " + range.getBegin().getText());
+    // The last token
+    System.out.println("Last token:  " + range.getEnd().getText());
+
+    // Iterate every token that belongs to this method
+    for (JavaToken token : range) {
+        System.out.println(token.getText());
+    }
+});
+```
+
+`TokenRange` implements `Iterable<JavaToken>`, so you can use it in a for-each loop or stream it with `StreamSupport.stream(range.spliterator(), false)`.
+
+## Comment types
+
+JavaParser recognises three kinds of comments, all extending `com.github.javaparser.ast.comments.Comment`:
+
+| Class | Example |
+|---|---|
+| `LineComment` | `// single line` |
+| `BlockComment` | `/* multi-line block */` |
+| `JavadocComment` | `/** Javadoc with @tags */` |
+
+Each comment node records its text content and source range, just like any other AST node.
+
+## Accessing comments on nodes
+
+Every `Node` can have a comment attributed to it. JavaParser's `CommentsInserter` post-processor automatically assigns each comment to the nearest following node.
+
+```java
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.comments.Comment;
+
+cu.findAll(MethodDeclaration.class).forEach(method -> {
+    // Comment attributed to this method (e.g., Javadoc above the signature)
+    method.getComment().ifPresent(c ->
+        System.out.println("Comment on " + method.getNameAsString() + ": " + c.getContent())
+    );
+
+    // All comments contained anywhere inside this method's body
+    method.getAllContainedComments().forEach(c ->
+        System.out.println("  Contained comment: " + c)
+    );
+});
+```
+
+## Adding comments programmatically
+
+You can attach or replace a comment on any node:
+
+```java
+import com.github.javaparser.ast.body.MethodDeclaration;
+
+MethodDeclaration method = cu.findFirst(MethodDeclaration.class).orElseThrow();
+
+// Attach a line comment
+method.setLineComment("TODO: refactor this");
+
+// Attach a block comment
+method.setBlockComment("reviewed by Alice on 2024-01-15");
+
+// Attach a Javadoc comment
+method.setJavadocComment(
+    "Greets the given user.\n\n@param name the user's name\n@return greeting string"
+);
+```
+
+## Collecting all comments in a file
+
+Use `Node.getAllContainedComments()` on the `CompilationUnit` to retrieve every comment in the file:
+
+```java
+import com.github.javaparser.ast.comments.Comment;
+import com.github.javaparser.ast.comments.JavadocComment;
+import com.github.javaparser.ast.comments.LineComment;
+import com.github.javaparser.ast.comments.BlockComment;
+
+cu.getAllContainedComments().forEach(comment -> {
+    if (comment instanceof JavadocComment) {
+        System.out.println("Javadoc: " + comment.getContent());
+    } else if (comment instanceof LineComment) {
+        System.out.println("Line:    " + comment.getContent());
+    } else if (comment instanceof BlockComment) {
+        System.out.println("Block:   " + comment.getContent());
+    }
+});
+```
+
+## Parsing Javadoc content
+
+`JavadocComment` holds raw Javadoc text. To parse the structured Javadoc — block tags, description lines, etc. — use `StaticJavaParser.parseJavadoc()`:
+
+```java
+import com.github.javaparser.javadoc.Javadoc;
+import com.github.javaparser.javadoc.JavadocBlockTag;
+import com.github.javaparser.ast.comments.JavadocComment;
+
+cu.findAll(JavadocComment.class).forEach(jdoc -> {
+    // false = not a Markdown-style comment
+    Javadoc parsed = StaticJavaParser.parseJavadoc(jdoc.getContent(), false);
+
+    System.out.println("Description: " + parsed.getDescription().toText());
+
+    parsed.getBlockTags().forEach(tag -> {
+        System.out.println("Tag: @" + tag.getType().name().toLowerCase()
+            + " " + tag.getName().orElse("")
+            + " — " + tag.getContent().toText());
+    });
+});
+```
+
+<Tip>
+  JavaParser 3.28.0 added support for Markdown-style Javadoc comments (JEP 467). Pass `true` as the second argument to `parseJavadoc()` when the comment uses Markdown formatting.
+</Tip>
+
+## Removing comments
+
+To strip comments from the AST before printing (for example, to produce a minimal output):
+
+```java
+// Remove the comment attributed to a single node
+method.removeComment();
+
+// Remove all comments in the entire file
+cu.getAllContainedComments().forEach(Comment::remove);
+```
+
+<Note>
+  Removing a comment from the AST does not affect the token stream. If you are using `LexicalPreservingPrinter`, removal of comment nodes may not be reflected in the output as expected. Use the pretty printer for comment-stripping workflows.
+</Note>

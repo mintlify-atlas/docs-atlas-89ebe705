@@ -1,0 +1,202 @@
+---
+title: "Resolving symbols and types with JavaSymbolSolver"
+description: "Use JavaSymbolSolver to resolve variable types, find declarations, infer return types, and navigate class hierarchies across Java source files and JARs."
+---
+
+The JavaParser core library parses source code and gives you a typed AST, but it does not resolve symbols — it cannot tell you what type a variable has, which class a method call refers to, or whether two references point to the same declaration. That is what **JavaSymbolSolver** adds. It analyses the AST and can answer questions like "what is the resolved type of this expression?" or "where is this method declared?"
+
+## Overview
+
+Symbol resolution requires knowing where to look for type definitions. You configure one or more **type solvers** that tell JavaSymbolSolver where to find classes — from the JVM classpath, from source files, from JARs, or from a manually built in-memory registry. These solvers are combined into a `CombinedTypeSolver` and attached to the parser via `ParserConfiguration`.
+
+## Setting up symbol resolution
+
+<Steps>
+  <Step title="Add the dependency">
+    Ensure `javaparser-symbol-solver-core` is on your classpath. It includes `javaparser-core` transitively.
+
+    ```xml pom.xml
+    <dependency>
+        <groupId>com.github.javaparser</groupId>
+        <artifactId>javaparser-symbol-solver-core</artifactId>
+        <version>3.28.0</version>
+    </dependency>
+    ```
+  </Step>
+
+  <Step title="Build a type solver">
+    Combine solvers to cover all the type sources your code depends on.
+
+    ```java
+    import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
+    import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+    import com.github.javaparser.symbolsolver.resolution.typesolvers.JavaParserTypeSolver;
+    import java.io.File;
+
+    CombinedTypeSolver typeSolver = new CombinedTypeSolver(
+        new ReflectionTypeSolver(),                        // JVM standard library
+        new JavaParserTypeSolver(new File("src/main/java")) // your project sources
+    );
+    ```
+  </Step>
+
+  <Step title="Attach the symbol resolver to the parser">
+    ```java
+    import com.github.javaparser.symbolsolver.JavaSymbolSolver;
+    import com.github.javaparser.StaticJavaParser;
+
+    JavaSymbolSolver symbolSolver = new JavaSymbolSolver(typeSolver);
+    StaticJavaParser.getParserConfiguration()
+        .setSymbolResolver(symbolSolver);
+    ```
+  </Step>
+
+  <Step title="Parse and resolve">
+    Now every parsed `CompilationUnit` is symbol-resolution-ready.
+
+    ```java
+    import com.github.javaparser.ast.CompilationUnit;
+    import com.github.javaparser.ast.expr.MethodCallExpr;
+    import com.github.javaparser.resolution.types.ResolvedType;
+    import java.nio.file.Paths;
+
+    CompilationUnit cu = StaticJavaParser.parse(
+        Paths.get("src/main/java/com/example/Service.java")
+    );
+
+    cu.findAll(MethodCallExpr.class).forEach(call -> {
+        try {
+            ResolvedType type = call.calculateResolvedType();
+            System.out.println(call.getNameAsString()
+                + " returns: " + type.describe());
+        } catch (Exception e) {
+            System.err.println("Unresolved: " + call.getNameAsString());
+        }
+    });
+    ```
+  </Step>
+</Steps>
+
+## Resolving types
+
+### Expression types
+
+Any `Expression` node can have its type resolved with `calculateResolvedType()`:
+
+```java
+import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.NameExpr;
+import com.github.javaparser.resolution.types.ResolvedType;
+
+cu.findAll(NameExpr.class).forEach(name -> {
+    try {
+        ResolvedType type = name.calculateResolvedType();
+        System.out.println(name.getNameAsString() + " : " + type.describe());
+    } catch (Exception e) {
+        // Symbol not found — may be in an unresolved dependency
+    }
+});
+```
+
+### Method return types
+
+```java
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+
+cu.findAll(MethodDeclaration.class).forEach(m -> {
+    try {
+        ResolvedMethodDeclaration resolved = m.resolve();
+        System.out.println(m.getNameAsString()
+            + " returns: " + resolved.getReturnType().describe());
+    } catch (Exception e) {
+        System.err.println("Could not resolve: " + m.getNameAsString());
+    }
+});
+```
+
+### Variable types
+
+```java
+import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.resolution.types.ResolvedType;
+
+cu.findAll(VariableDeclarator.class).forEach(v -> {
+    try {
+        ResolvedType type = v.getType().resolve();
+        System.out.println(v.getNameAsString() + " : " + type.describe());
+    } catch (Exception e) {
+        System.err.println("Unresolved: " + v.getNameAsString());
+    }
+});
+```
+
+## Resolving declarations
+
+### Finding a method's declaration
+
+```java
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+
+cu.findAll(MethodCallExpr.class).forEach(call -> {
+    try {
+        ResolvedMethodDeclaration decl = call.resolve();
+        System.out.println(call.getNameAsString()
+            + " declared in: " + decl.declaringType().getQualifiedName());
+    } catch (Exception e) {
+        // ignore unresolved
+    }
+});
+```
+
+### Finding a field's declaration
+
+```java
+import com.github.javaparser.ast.expr.FieldAccessExpr;
+import com.github.javaparser.resolution.declarations.ResolvedValueDeclaration;
+
+cu.findAll(FieldAccessExpr.class).forEach(access -> {
+    try {
+        ResolvedValueDeclaration decl = access.resolve();
+        System.out.println(access.getNameAsString()
+            + " type: " + decl.getType().describe());
+    } catch (Exception e) {
+        // ignore
+    }
+});
+```
+
+## TypeSolverBuilder convenience API
+
+`TypeSolverBuilder` provides a fluent API for assembling type solvers:
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.TypeSolverBuilder;
+
+CombinedTypeSolver solver = new TypeSolverBuilder()
+    .withCurrentJRE()                        // JVM classpath
+    .withSourceCode(Paths.get("src/main/java")) // your source files
+    .withJAR(Paths.get("libs/mylib.jar"))    // a dependency JAR
+    .build();
+```
+
+## Error handling
+
+Symbol resolution can fail for several reasons: the type is in an unresolved JAR, the source is not on the solver's path, or the code uses reflection. Wrap resolution calls in try/catch:
+
+```java
+import com.github.javaparser.resolution.UnsolvedSymbolException;
+
+try {
+    ResolvedType type = expr.calculateResolvedType();
+} catch (UnsolvedSymbolException e) {
+    System.err.println("Cannot resolve: " + e.getName());
+} catch (UnsupportedOperationException e) {
+    // Some nodes don't support resolution yet
+}
+```
+
+<Note>
+  Not all node types support resolution. If a method or feature is not yet implemented in the symbol solver, it throws `UnsupportedOperationException`. Check the [issue tracker](https://github.com/javaparser/javaparser/issues) for current limitations.
+</Note>

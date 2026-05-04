@@ -1,0 +1,139 @@
+---
+title: "CompilationUnit AST node reference"
+description: "API reference for CompilationUnit — the root AST node representing a Java source file, with methods for package, imports, types, modules, and storage."
+---
+
+`CompilationUnit` is the root of every parsed AST. It corresponds to a single `.java` file and contains the package declaration, import declarations, type declarations, and (for `module-info.java` files) a module declaration.
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+
+CompilationUnit cu = StaticJavaParser.parse(
+    Paths.get("src/main/java/com/example/MyClass.java")
+);
+```
+
+## Package declaration
+
+```java
+// Get
+Optional<PackageDeclaration> pkg = cu.getPackageDeclaration();
+pkg.ifPresent(p -> System.out.println(p.getNameAsString())); // "com.example"
+
+// Set
+cu.setPackageDeclaration("com.example");
+
+// Remove
+cu.removePackageDeclaration();
+```
+
+## Import declarations
+
+```java
+// Get all imports
+NodeList<ImportDeclaration> imports = cu.getImports();
+imports.forEach(i -> System.out.println(i.getNameAsString()));
+
+// Add imports
+cu.addImport("java.util.List");
+cu.addImport("java.util.Collections", true, false);  // static import
+cu.addImport("java.util", false, true);               // wildcard import
+
+// Remove a specific import
+cu.getImports().removeIf(i ->
+    i.getNameAsString().equals("java.util.ArrayList")
+);
+```
+
+## Type declarations
+
+```java
+// All top-level types (classes, interfaces, enums, records, annotations)
+NodeList<TypeDeclaration<?>> types = cu.getTypes();
+
+// Primary type (the public class, if any)
+Optional<ClassOrInterfaceDeclaration> primary =
+    cu.getPrimaryType().flatMap(t ->
+        t instanceof ClassOrInterfaceDeclaration
+            ? Optional.of((ClassOrInterfaceDeclaration) t)
+            : Optional.empty()
+    );
+
+// Find a type by name
+Optional<ClassOrInterfaceDeclaration> cls =
+    cu.getClassByName("MyClass");
+Optional<InterfaceDeclaration> iface =
+    cu.getInterfaceByName("MyInterface");
+Optional<EnumDeclaration> enumDecl =
+    cu.getEnumByName("MyEnum");
+Optional<AnnotationDeclaration> annotation =
+    cu.getAnnotationDeclarationByName("MyAnnotation");
+Optional<RecordDeclaration> record =
+    cu.findFirst(RecordDeclaration.class,
+        r -> r.getNameAsString().equals("MyRecord"));
+
+// Add a new class
+ClassOrInterfaceDeclaration newClass = cu.addClass("NewClass");
+```
+
+## Module declaration
+
+```java
+// Get (only present in module-info.java files)
+Optional<ModuleDeclaration> module = cu.getModule();
+module.ifPresent(m -> System.out.println(m.getNameAsString()));
+
+// Set
+cu.setModule("com.example");
+```
+
+## Storage
+
+When a `CompilationUnit` was parsed from a file, `getStorage()` provides the file path and encoding:
+
+```java
+Optional<CompilationUnit.Storage> storage = cu.getStorage();
+storage.ifPresent(s -> {
+    System.out.println(s.getPath());       // absolute path
+    System.out.println(s.getFileName());   // file name only
+    System.out.println(s.getDirectory()); // parent directory
+    System.out.println(s.getEncoding());  // character encoding
+    s.save();                              // write back to disk (uses DefaultPrettyPrinter)
+});
+```
+
+`save()` writes the modified source back to the file using `DefaultPrettyPrinter`. If you want to write with original formatting, use `LexicalPreservingPrinter` and `Files.writeString()` explicitly.
+
+## toString() and printing
+
+```java
+// Quick print (uses DefaultPrettyPrinter)
+String source = cu.toString();
+
+// Or use a printer directly
+import com.github.javaparser.printer.DefaultPrettyPrinter;
+String source = new DefaultPrettyPrinter().print(cu);
+```
+
+## Finding nodes
+
+`CompilationUnit` inherits `findAll`, `findFirst`, and `walk` from `Node`:
+
+```java
+// Find all method declarations
+List<MethodDeclaration> methods = cu.findAll(MethodDeclaration.class);
+
+// Find methods matching a predicate
+List<MethodDeclaration> publicMethods = cu.findAll(
+    MethodDeclaration.class,
+    m -> m.isPublic()
+);
+
+// Walk every method call
+cu.walk(MethodCallExpr.class, call ->
+    System.out.println(call.getNameAsString())
+);
+```
+
+See [Traversing the AST](/guides/traversing-ast) for more traversal patterns.

@@ -1,0 +1,168 @@
+---
+title: "Abstract Syntax Tree overview"
+description: "Learn how JavaParser represents Java source code as a typed tree of nodes rooted at CompilationUnit, and how to navigate the tree structure."
+---
+
+When JavaParser parses a Java source file it produces an **Abstract Syntax Tree** (AST): a tree-shaped data structure where each node represents a syntactic construct — a class declaration, a method call, a literal value, and so on. You work with this tree instead of raw text, which means you get structured, type-safe access to every element of the source file without writing a single regular expression.
+
+## What is an AST?
+
+An AST captures the _structure_ of a program rather than its exact text. Whitespace, semicolons, and other punctuation that carry no semantic meaning are omitted (or kept separately as tokens — see [Tokens and comments](/concepts/tokens-and-comments)). What remains is a hierarchical representation of the program's constructs, where:
+
+- Each **node** is a specific Java construct (`MethodDeclaration`, `BinaryExpr`, `IfStmt`, …).
+- Each node has **child nodes** representing its constituent parts.
+- Each node knows its **parent**, so you can walk in either direction.
+- Nodes that were produced by the parser carry a **source range** (line and column numbers).
+
+## CompilationUnit: the root of the tree
+
+A `CompilationUnit` is the root of every parsed AST. It corresponds to a single `.java` file and holds:
+
+- An optional `PackageDeclaration`
+- Zero or more `ImportDeclaration`s
+- Zero or more top-level `TypeDeclaration`s (classes, interfaces, enums, records, annotations)
+- An optional `ModuleDeclaration` (for `module-info.java` files)
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+
+CompilationUnit cu = StaticJavaParser.parse(
+    "package com.example;\n" +
+    "public class Hello { public void greet() {} }"
+);
+
+// The root
+System.out.println(cu.getPackageDeclaration()); // Optional[package com.example;]
+System.out.println(cu.getTypes());              // [Hello]
+```
+
+## Node hierarchy
+
+The tree for a typical Java class looks like this:
+
+```
+CompilationUnit
+├── PackageDeclaration  (com.example)
+├── ImportDeclaration   (java.util.List)
+└── ClassOrInterfaceDeclaration  (Hello)
+    ├── FieldDeclaration
+    │   └── VariableDeclarator  (name : String)
+    │       └── ClassOrInterfaceType  (String)
+    └── MethodDeclaration  (greet)
+        ├── VoidType
+        ├── Parameter  (String message)
+        │   └── ClassOrInterfaceType  (String)
+        └── BlockStmt
+            └── ExpressionStmt
+                └── MethodCallExpr  (System.out.println)
+                    ├── FieldAccessExpr  (System.out)
+                    └── StringLiteralExpr  ("Hello")
+```
+
+## Key node categories
+
+JavaParser organises AST node classes into four packages under `com.github.javaparser.ast`:
+
+<CardGroup cols={2}>
+  <Card title="body/ — declarations" icon="file-code">
+    Classes, interfaces, enums, records, annotations, methods, constructors, and fields. Examples: `ClassOrInterfaceDeclaration`, `MethodDeclaration`, `FieldDeclaration`, `RecordDeclaration`.
+  </Card>
+  <Card title="expr/ — expressions" icon="brackets-curly">
+    Everything that produces a value or has a side effect at the expression level. Examples: `MethodCallExpr`, `BinaryExpr`, `LambdaExpr`, `NameExpr`, `StringLiteralExpr`.
+  </Card>
+  <Card title="stmt/ — statements" icon="list">
+    Control flow and block-level constructs. Examples: `IfStmt`, `ForStmt`, `ReturnStmt`, `BlockStmt`, `TryStmt`.
+  </Card>
+  <Card title="type/ — types" icon="code">
+    Type references used in declarations and expressions. Examples: `ClassOrInterfaceType`, `PrimitiveType`, `ArrayType`, `VoidType`, `WildcardType`.
+  </Card>
+</CardGroup>
+
+## NodeList: a transparent container
+
+`NodeList<N>` is a `List<N>` that also acts as an AST participant. When you add a node to a `NodeList`, that node's parent is automatically set to the list's parent, so `NodeList` itself does not add an extra level to the tree.
+
+```java
+// NodeList behaves like a standard List
+NodeList<MethodDeclaration> methods = cu
+    .findFirst(ClassOrInterfaceDeclaration.class)
+    .get()
+    .getMethods();
+
+for (MethodDeclaration method : methods) {
+    System.out.println(method.getNameAsString());
+}
+
+// Use the stream API
+methods.stream()
+    .filter(m -> m.isPublic())
+    .forEach(m -> System.out.println(m.getSignature()));
+```
+
+## Source positions
+
+Every node parsed from source carries a `Range` describing where it starts and ends in the file. `Range` contains two `Position` objects — `begin` and `end` — each with `line` and `column` fields (1-indexed).
+
+```java
+MethodDeclaration method = cu
+    .findFirst(MethodDeclaration.class)
+    .orElseThrow();
+
+method.getRange().ifPresent(range -> {
+    System.out.println("Starts at line " + range.begin.line
+        + ", column " + range.begin.column);
+    System.out.println("Ends at line   " + range.end.line
+        + ", column " + range.end.column);
+});
+```
+
+<Note>
+  Nodes you create manually (rather than via the parser) do not have a range set. `getRange()` returns `Optional.empty()` in that case.
+</Note>
+
+## Parent navigation
+
+Every node has at most one parent. You can walk up the tree with `getParentNode()`, which returns `Optional<Node>`.
+
+```java
+MethodCallExpr call = cu.findFirst(MethodCallExpr.class).orElseThrow();
+
+// Walk up until we reach the enclosing method declaration
+call.findAncestor(MethodDeclaration.class).ifPresent(enclosing ->
+    System.out.println("Inside method: " + enclosing.getNameAsString())
+);
+
+// Find the CompilationUnit from any node
+call.findCompilationUnit().ifPresent(root ->
+    System.out.println("In file: " + root.getStorage()
+        .map(s -> s.getFileName()).orElse("(no storage)"))
+);
+```
+
+<Tip>
+  Use `findAncestor(Class<N>)` instead of calling `getParentNode()` in a loop — it handles the traversal and the cast for you.
+</Tip>
+
+## Attaching custom data to nodes
+
+`DataKey<M>` lets you attach arbitrary typed data to any node without subclassing. Define a singleton key, then call `setData` and `getData` on any node.
+
+```java
+import com.github.javaparser.ast.DataKey;
+
+// Define a key (typically as a public static final field)
+public static final DataKey<String> CATEGORY_KEY = new DataKey<String>() {};
+
+// Attach data during analysis
+MethodDeclaration method = cu.findFirst(MethodDeclaration.class).orElseThrow();
+method.setData(CATEGORY_KEY, "utility");
+
+// Retrieve it later
+if (method.containsData(CATEGORY_KEY)) {
+    String category = method.getData(CATEGORY_KEY);
+    System.out.println("Category: " + category);
+}
+```
+
+DataKey uses identity comparison, so two separate `DataKey` instances with the same generic type are distinct keys.

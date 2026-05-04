@@ -1,0 +1,113 @@
+---
+title: "Java version support and language levels in JavaParser"
+description: "JavaParser supports Java 1.0 through Java 25. Learn which language levels are available, how preview features work, and how to configure the target version."
+---
+
+JavaParser supports parsing and validating Java source code for every Java version from 1.0 through Java 25. Language-level validation is pluggable via `ParserConfiguration.LanguageLevel` — set the level that matches your target JDK and JavaParser will reject constructs that belong to later versions.
+
+## Supported language levels
+
+All constants are in `com.github.javaparser.ParserConfiguration.LanguageLevel`:
+
+| Constant | Java version | Notes |
+|---|---|---|
+| `JAVA_1_0` | Java 1.0 | |
+| `JAVA_1_1` | Java 1.1 | |
+| `JAVA_1_2` | Java 1.2 | |
+| `JAVA_1_3` | Java 1.3 | |
+| `JAVA_1_4` | Java 1.4 | Adds `assert` keyword |
+| `JAVA_5` | Java 5 | Generics, enhanced for, annotations, varargs |
+| `JAVA_6` | Java 6 | |
+| `JAVA_7` | Java 7 | Diamond operator, try-with-resources, multi-catch |
+| `JAVA_8` | Java 8 | Lambdas, default methods, type annotations |
+| `JAVA_9` | Java 9 | Modules (`module-info.java`) |
+| `JAVA_10` | Java 10 | `var` for local variables |
+| `JAVA_10_PREVIEW` | Java 10 + preview | |
+| `JAVA_11` | Java 11 | `var` in lambda parameters |
+| `JAVA_11_PREVIEW` | Java 11 + preview | |
+| `JAVA_12` | Java 12 | |
+| `JAVA_12_PREVIEW` | Java 12 + preview | Switch expressions (preview) |
+| `JAVA_13` | Java 13 | |
+| `JAVA_13_PREVIEW` | Java 13 + preview | Text blocks (preview) |
+| `JAVA_14` | Java 14 | Switch expressions (standard) |
+| `JAVA_14_PREVIEW` | Java 14 + preview | Records, pattern matching (preview) |
+| `JAVA_15` | Java 15 | Text blocks (standard) |
+| `JAVA_15_PREVIEW` | Java 15 + preview | Sealed classes (preview) |
+| `JAVA_16` | Java 16 | Records (standard), pattern matching for `instanceof` |
+| `JAVA_16_PREVIEW` | Java 16 + preview | |
+| `JAVA_17` | Java 17 | Sealed classes (standard) |
+| `JAVA_17_PREVIEW` | Java 17 + preview | Pattern matching for `switch` (preview) |
+| `JAVA_18` | Java 18 | |
+| `JAVA_19` | Java 19 | |
+| `JAVA_20` | Java 20 | |
+| `JAVA_21` | Java 21 | Pattern matching for `switch` (standard), virtual threads |
+| `JAVA_22` | Java 22 | |
+| `JAVA_23` | Java 23 | |
+| `JAVA_24` | Java 24 | |
+| `JAVA_25` | Java 25 | Compact source files, flexible constructor bodies, module imports |
+| `POPULAR` | Alias → Java 11 | The most-used LTS version (default) |
+| `CURRENT` | Alias → Java 25 | Latest supported version |
+| `BLEEDING_EDGE` | Alias → Java 25 | Newest features |
+| `RAW` (`null`) | No validation | Fastest mode; no version-specific checks |
+
+## Setting the language level
+
+```java
+import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.StaticJavaParser;
+
+// Use Java 21 language level
+StaticJavaParser.getParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+
+// Use the current (Java 25) level
+StaticJavaParser.getParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.CURRENT);
+
+// Disable all validation (fastest parsing)
+StaticJavaParser.getParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.RAW);
+```
+
+## Preview features
+
+Every language level with a `_PREVIEW` suffix enables features that were in preview status for that JDK release. Preview features follow the grammar and behaviour of the latest released JEP for that feature, regardless of which preview iteration they were in.
+
+```java
+// Enable Java 14 preview features (records, pattern matching preview)
+StaticJavaParser.getParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_14_PREVIEW);
+```
+
+<Note>
+  Preview feature behaviour may differ between Java versions. JavaParser follows the released (final) behaviour of each feature, not the behaviour of earlier preview iterations.
+</Note>
+
+## Notable Java 25 features (v3.28.0)
+
+JavaParser 3.28.0 added support for Java 25 (and 24/23), including:
+
+- **Compact source files** (JEP 512) — source files without a class declaration
+- **Flexible constructor bodies** (JEP 513) — statements before `super()`/`this()` calls
+- **Module import declarations** (JEP 511) — `import module java.base;`
+- **Markdown Javadoc comments** (JEP 467) — `///` Markdown-style comments
+- **Match-all patterns** — catch-all pattern in `switch`
+
+## Language level and validation
+
+When a language level is set, JavaParser runs two things after parsing:
+
+1. **Validator** — checks that the source code does not use features from later Java versions
+2. **Post-processor** — applies version-specific AST transformations (e.g., expanding `var` into its inferred type for Java 10)
+
+With `RAW` (`null`), neither runs — the grammar is still version-agnostic (the generated parser understands all Java syntax), but no per-version validation or enrichment is applied.
+
+```java
+// Parse Java 10+ var without validation
+StaticJavaParser.getParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.RAW);
+
+// This will parse even if you target an older language level
+// because RAW bypasses validation
+CompilationUnit cu = StaticJavaParser.parse("var x = 42;");
+```

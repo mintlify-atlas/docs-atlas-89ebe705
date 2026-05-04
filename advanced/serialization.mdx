@@ -1,0 +1,163 @@
+---
+title: "Serializing the JavaParser AST to and from JSON"
+description: "Serialize and deserialize JavaParser ASTs to and from JSON using JavaParserJsonSerializer and JavaParserJsonDeserializer from the serialization module."
+---
+
+The `javaparser-core-serialization` module lets you convert any JavaParser AST node to JSON and reconstruct it from that JSON later. This is useful for persisting parsed ASTs, transferring them between services, caching them, or inspecting them with external tooling.
+
+## Adding the dependency
+
+The serialization module is a separate artifact. Add it alongside `javaparser-core` (or `javaparser-symbol-solver-core`):
+
+<CodeGroup>
+
+```xml pom.xml
+<dependency>
+    <groupId>com.github.javaparser</groupId>
+    <artifactId>javaparser-core-serialization</artifactId>
+    <version>3.28.0</version>
+</dependency>
+```
+
+```groovy build.gradle
+implementation 'com.github.javaparser:javaparser-core-serialization:3.28.0'
+```
+
+</CodeGroup>
+
+The serialization module uses the **Jakarta JSON Processing API** (`jakarta.json`). You need a compatible implementation on the classpath — for example, the reference implementation:
+
+<CodeGroup>
+
+```xml pom.xml
+<dependency>
+    <groupId>org.glassfish</groupId>
+    <artifactId>jakarta.json</artifactId>
+    <version>2.0.1</version>
+</dependency>
+```
+
+```groovy build.gradle
+implementation 'org.glassfish:jakarta.json:2.0.1'
+```
+
+</CodeGroup>
+
+## Serializing an AST to JSON
+
+Use `JavaParserJsonSerializer` and a `JsonGenerator` from the Jakarta JSON API:
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.serialization.JavaParserJsonSerializer;
+import jakarta.json.Json;
+import jakarta.json.stream.JsonGenerator;
+import java.io.StringWriter;
+import java.util.Map;
+
+// 1. Parse a Java file
+CompilationUnit cu = StaticJavaParser.parse(
+    "public class Hello { public void greet() {} }"
+);
+
+// 2. Serialize to a String
+StringWriter writer = new StringWriter();
+JsonGenerator generator = Json.createGeneratorFactory(
+    Map.of(JsonGenerator.PRETTY_PRINTING, true)
+).createGenerator(writer);
+
+new JavaParserJsonSerializer().serialize(cu, generator);
+// generator.close() is called inside serialize()
+
+String json = writer.toString();
+System.out.println(json);
+```
+
+### Serializing to a file
+
+```java
+import java.io.FileWriter;
+
+try (FileWriter fileWriter = new FileWriter("ast.json")) {
+    JsonGenerator generator = Json.createGenerator(fileWriter);
+    new JavaParserJsonSerializer().serialize(cu, generator);
+}
+```
+
+## Deserializing JSON back to an AST
+
+Use `JavaParserJsonDeserializer` with a `JsonObject` from the Jakarta JSON API:
+
+```java
+import com.github.javaparser.serialization.JavaParserJsonDeserializer;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import java.io.StringReader;
+
+// Deserialize from a String
+JsonObject jsonObject = Json.createReader(new StringReader(json)).readObject();
+Node restored = new JavaParserJsonDeserializer().deserializeObject(jsonObject);
+
+// Cast to the expected type
+if (restored instanceof CompilationUnit cu2) {
+    System.out.println(cu2.getTypes()); // prints the type declarations
+}
+```
+
+### Deserializing from a file
+
+```java
+import java.io.FileReader;
+
+try (FileReader fileReader = new FileReader("ast.json")) {
+    JsonObject jsonObject = Json.createReader(fileReader).readObject();
+    Node restored = new JavaParserJsonDeserializer().deserializeObject(jsonObject);
+}
+```
+
+## What is serialized
+
+The serializer captures every AST node property: node type, child nodes, node lists, and primitive values (names, literals, modifiers, etc.). Source position information (`Range`) is included when available.
+
+The **token stream** is not serialized — only the structured AST is. This means that after deserialization, `node.getTokenRange()` will be empty, and `LexicalPreservingPrinter` will not work on the restored AST.
+
+## Round-trip example
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
+import com.github.javaparser.serialization.JavaParserJsonDeserializer;
+import com.github.javaparser.serialization.JavaParserJsonSerializer;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import jakarta.json.stream.JsonGenerator;
+import java.io.StringWriter;
+import java.util.Map;
+
+// Parse
+CompilationUnit original = StaticJavaParser.parse(
+    "class Foo { private int x = 42; }"
+);
+
+// Serialize to JSON string
+StringWriter sw = new StringWriter();
+new JavaParserJsonSerializer().serialize(
+    original,
+    Json.createGeneratorFactory(Map.of(JsonGenerator.PRETTY_PRINTING, true))
+        .createGenerator(sw)
+);
+String json = sw.toString();
+
+// Deserialize back
+JsonObject jsonObj = Json.createReader(new java.io.StringReader(json)).readObject();
+Node restored = new JavaParserJsonDeserializer().deserializeObject(jsonObj);
+
+// Print the restored AST as Java source
+System.out.println(restored); // equivalent to original source
+```
+
+<Note>
+  The serialization format is an internal JavaParser format, not a standard Java serialization format. It is intended for short-term persistence and tooling integration, not long-term archival storage across major JavaParser versions.
+</Note>

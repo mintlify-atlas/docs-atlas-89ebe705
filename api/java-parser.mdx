@@ -1,0 +1,162 @@
+---
+title: "JavaParser class reference"
+description: "API reference for JavaParser — the main parser class. Covers all parse() overloads for CompilationUnit, expressions, statements, blocks, types, and more."
+---
+
+`JavaParser` is the core parsing class in the `com.github.javaparser` package. It converts Java source text into a typed AST. Unlike `StaticJavaParser`, a `JavaParser` instance maintains internal state between calls, making it more efficient when parsing many files with the same configuration.
+
+```java
+import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParserConfiguration;
+
+// With default configuration
+JavaParser parser = new JavaParser();
+
+// With custom configuration
+ParserConfiguration config = new ParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+JavaParser parser = new JavaParser(config);
+```
+
+## Constructors
+
+<ParamField path="JavaParser()" type="constructor">
+  Creates a parser with default `ParserConfiguration`. Language level defaults to `POPULAR` (Java 11).
+</ParamField>
+
+<ParamField path="JavaParser(ParserConfiguration configuration)" type="constructor">
+  Creates a parser with the given configuration. The configuration can be changed later — the parser picks up changes on the next call.
+</ParamField>
+
+## Configuration
+
+```java
+ParserConfiguration config = parser.getParserConfiguration();
+```
+
+<ResponseField name="getParserConfiguration()" type="ParserConfiguration">
+  Returns the configuration object. Mutate it to change parser behaviour for subsequent calls.
+</ResponseField>
+
+## Parsing compilation units
+
+All `parse()` overloads return `ParseResult<CompilationUnit>`. The result contains the AST (if parsing succeeded) plus a list of `Problem` objects.
+
+<AccordionGroup>
+  <Accordion title="parse(String code)">
+
+```java
+ParseResult<CompilationUnit> result = parser.parse(
+    "public class Hello { void greet() {} }"
+);
+```
+
+Parses the Java source in `code`. Returns a `ParseResult<CompilationUnit>`.
+
+  </Accordion>
+  <Accordion title="parse(Path path)">
+
+```java
+ParseResult<CompilationUnit> result = parser.parse(
+    Paths.get("src/main/java/com/example/MyClass.java")
+);
+// Sets storage info on the CompilationUnit automatically
+```
+
+Parses the file at `path`. The character encoding from `ParserConfiguration` is used. Sets `CompilationUnit.getStorage()` on success.
+
+  </Accordion>
+  <Accordion title="parse(File file)">
+
+```java
+ParseResult<CompilationUnit> result = parser.parse(new File("MyClass.java"));
+```
+
+Parses the given file using the configured character encoding.
+
+  </Accordion>
+  <Accordion title="parse(InputStream in)">
+
+```java
+try (InputStream in = new FileInputStream("MyClass.java")) {
+    ParseResult<CompilationUnit> result = parser.parse(in);
+}
+```
+
+Parses from an `InputStream`. The stream is closed after parsing.
+
+  </Accordion>
+  <Accordion title="parse(Reader reader)">
+
+```java
+ParseResult<CompilationUnit> result = parser.parse(new StringReader(source));
+```
+
+Parses from a `Reader`. The reader is closed after parsing.
+
+  </Accordion>
+  <Accordion title="parseResource(String path)">
+
+```java
+ParseResult<CompilationUnit> result = parser.parseResource(
+    "com/example/MyClass.java"
+);
+```
+
+Parses a file from the classpath. The path must not start with `/`.
+
+  </Accordion>
+</AccordionGroup>
+
+## Parsing code fragments
+
+These methods parse Java sub-constructs without requiring a full compilation unit wrapper.
+
+| Method | Input example | Return type |
+|---|---|---|
+| `parseBlock(String)` | `"{ int x = 1; return x; }"` | `ParseResult<BlockStmt>` |
+| `parseStatement(String)` | `"int x = 42;"` | `ParseResult<Statement>` |
+| `parseExpression(String)` | `"a + b * 2"` | `ParseResult<T extends Expression>` |
+| `parseImport(String)` | `"import java.util.List;"` | `ParseResult<ImportDeclaration>` |
+| `parseAnnotation(String)` | `"@Override"` | `ParseResult<AnnotationExpr>` |
+| `parseBodyDeclaration(String)` | `"public void foo() {}"` | `ParseResult<BodyDeclaration<?>>` |
+| `parseAnnotationBodyDeclaration(String)` | `"String value();"` | `ParseResult<BodyDeclaration<?>>` |
+| `parseClassOrInterfaceType(String)` | `"List<String>"` | `ParseResult<ClassOrInterfaceType>` |
+| `parseType(String)` | `"int"` or `"java.util.List"` | `ParseResult<Type>` |
+| `parseTypeDeclaration(String)` | `"class Foo {}"` | `ParseResult<TypeDeclaration<?>>` |
+| `parseModuleDeclaration(String)` | `"module com.example {}"` | `ParseResult<ModuleDeclaration>` |
+| `parseModuleDirective(String)` | `"opens com.example;"` | `ParseResult<ModuleDirective>` |
+| `parseTypeParameter(String)` | `"T extends Serializable"` | `ParseResult<TypeParameter>` |
+| `parseMethodDeclaration(String)` | `"void foo() {}"` | `ParseResult<MethodDeclaration>` |
+| `parseParameter(String)` | `"int[] x"` | `ParseResult<Parameter>` |
+| `parseName(String)` | `"com.example.Foo"` | `ParseResult<Name>` |
+| `parseSimpleName(String)` | `"Foo"` | `ParseResult<SimpleName>` |
+| `parsePackageDeclaration(String)` | `"package com.example;"` | `ParseResult<PackageDeclaration>` |
+| `parseVariableDeclarationExpr(String)` | `"int x = 2;"` | `ParseResult<VariableDeclarationExpr>` |
+| `parseExplicitConstructorInvocationStmt(String)` | `"super(\"hello\");"` | `ParseResult<ExplicitConstructorInvocationStmt>` |
+| `parseArrayInitializerExpr(String)` | `"{1, 2, 3}"` | `ParseResult<ArrayInitializerExpr>` |
+
+## Low-level parse
+
+```java
+<N extends Node> ParseResult<N> parse(ParseStart<N> start, Provider provider)
+```
+
+The generic entry point. `ParseStart` constants in the `ParseStart` class define what kind of construct to parse. `Provider` wraps the input source. All higher-level `parse*` methods delegate to this one.
+
+## Working with ParseResult
+
+```java
+ParseResult<CompilationUnit> result = parser.parse(source);
+
+if (result.isSuccessful()) {
+    CompilationUnit cu = result.getResult().get();
+    // use the AST
+} else {
+    result.getProblems().forEach(p ->
+        System.err.println(p.getVerboseMessage())
+    );
+}
+```
+
+See the [ParseResult reference](/api/parse-result) for the full API.

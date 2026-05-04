@@ -1,81 +1,164 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "Get started with JavaParser"
+description: "Parse a Java file from disk, traverse its method declarations with a visitor, and print modified source — all in under 30 lines of code."
 ---
 
-## Get started in three steps
+This guide walks you through the most common JavaParser workflow: adding the dependency, parsing a `.java` file, visiting AST nodes, and printing modified source back out. By the end you will have a working Java program that reads any source file and lists its methods.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Add the dependency">
+    Add `javaparser-core` to your build. If you also need symbol resolution (type inference, cross-file reference lookup), use `javaparser-symbol-solver-core` instead — it includes the core parser.
 
-### Step 1: Set up your local environment
+    <CodeGroup>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```xml pom.xml
+    <dependency>
+        <groupId>com.github.javaparser</groupId>
+        <artifactId>javaparser-core</artifactId>
+        <version>3.28.0</version>
+    </dependency>
+    ```
 
-### Step 2: Deploy your changes
+    ```groovy build.gradle
+    implementation 'com.github.javaparser:javaparser-core:3.28.0'
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    </CodeGroup>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    <Tip>
+      See [Installation](/installation) for a full breakdown of all three modules and when to use each.
+    </Tip>
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Parse a Java file from disk">
+    Use `StaticJavaParser.parse(Path)` to parse a `.java` file. It returns a `CompilationUnit` — the root node of the AST — and throws `ParseProblemException` if the source contains syntax errors.
 
-### Step 3: Go live
+    ```java Main.java
+    import com.github.javaparser.StaticJavaParser;
+    import com.github.javaparser.ast.CompilationUnit;
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    import java.nio.file.Path;
+    import java.nio.file.Paths;
+
+    public class Main {
+        public static void main(String[] args) throws Exception {
+            Path path = Paths.get("src/main/java/com/example/MyClass.java");
+            CompilationUnit cu = StaticJavaParser.parse(path);
+        }
+    }
+    ```
+
+    `StaticJavaParser` is a convenience wrapper around `JavaParser`. For repeated parsing with shared configuration, instantiate `JavaParser` directly — it reuses its internal state between calls and is more efficient when processing many files.
+  </Step>
+
+  <Step title="Traverse the AST with a visitor">
+    Implement a `VoidVisitorAdapter` to walk the tree. Override only the node types you care about. The visitor is dispatched automatically to every matching node in the tree.
+
+    ```java Main.java
+    import com.github.javaparser.ast.body.MethodDeclaration;
+    import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
+
+    public class MethodNamePrinter extends VoidVisitorAdapter<Void> {
+        @Override
+        public void visit(MethodDeclaration md, Void arg) {
+            super.visit(md, arg); // visit child nodes first
+            System.out.println("Method: " + md.getNameAsString());
+        }
+    }
+    ```
+
+    Call `super.visit(md, arg)` before your own logic to ensure nested methods (e.g., inside anonymous classes or lambdas) are also visited.
+  </Step>
+
+  <Step title="Run the visitor">
+    Pass the visitor to `CompilationUnit.accept()`. The second argument is a context object passed to every `visit` call — use `null` when no context is needed.
+
+    ```java Main.java
+    cu.accept(new MethodNamePrinter(), null);
+    ```
+
+    For one-off visitors you do not want to extract into a named class, use an anonymous subclass:
+
+    ```java Main.java
+    cu.accept(new VoidVisitorAdapter<Void>() {
+        @Override
+        public void visit(MethodDeclaration md, Void arg) {
+            super.visit(md, arg);
+            System.out.println("Method: " + md.getNameAsString());
+        }
+    }, null);
+    ```
+  </Step>
+
+  <Step title="Modify the AST and print the result">
+    AST nodes are mutable. Change any property and use `cu.toString()` (which calls the pretty printer) to get back valid Java source. To make a method `public`, set its modifier:
+
+    ```java Main.java
+    import com.github.javaparser.ast.body.MethodDeclaration;
+    import com.github.javaparser.printer.DefaultPrettyPrinter;
+
+    // Make every method public
+    cu.findAll(MethodDeclaration.class)
+      .forEach(m -> m.setPublic(true));
+
+    // Print the modified source
+    System.out.println(new DefaultPrettyPrinter().print(cu));
+    ```
+
+    <Note>
+      The pretty printer reformats the entire file. If you need to preserve the original whitespace and formatting in unchanged regions, use `LexicalPreservingPrinter` instead. See [Lexical preservation](/guides/lexical-preservation) for details.
+    </Note>
+  </Step>
+</Steps>
+
+## Complete example
+
+```java Main.java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
+import com.github.javaparser.printer.DefaultPrettyPrinter;
+
+import java.nio.file.Paths;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        // 1. Parse the file
+        CompilationUnit cu = StaticJavaParser.parse(
+            Paths.get("src/main/java/com/example/MyClass.java")
+        );
+
+        // 2. List all method names
+        cu.accept(new VoidVisitorAdapter<Void>() {
+            @Override
+            public void visit(MethodDeclaration md, Void arg) {
+                super.visit(md, arg);
+                System.out.println("Found method: " + md.getNameAsString());
+            }
+        }, null);
+
+        // 3. Make every method public and print the result
+        cu.findAll(MethodDeclaration.class)
+          .forEach(m -> m.setPublic(true));
+        System.out.println(new DefaultPrettyPrinter().print(cu));
+    }
+}
+```
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="AST overview" icon="sitemap" href="/concepts/ast-overview">
+    Understand how the AST is structured and what node types are available.
+  </Card>
+  <Card title="Visitors" icon="route" href="/concepts/visitors">
+    Learn about all three visitor types and when to use each one.
+  </Card>
+  <Card title="Modifying the AST" icon="pen" href="/guides/modifying-ast">
+    Explore the full range of AST mutations: adding nodes, removing imports, renaming identifiers, and more.
+  </Card>
+  <Card title="Symbol resolution" icon="magnifying-glass" href="/guides/symbol-resolution">
+    Resolve types and find declarations across multiple source files using JavaSymbolSolver.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

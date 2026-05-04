@@ -1,0 +1,145 @@
+---
+title: "ParserConfiguration reference"
+description: "Full API reference for ParserConfiguration — language level, encoding, token storage, lexical preservation, symbol resolver, and processor pipeline."
+---
+
+`ParserConfiguration` controls every aspect of how `JavaParser` (and `StaticJavaParser`) behaves. All setter methods return `this` for chaining. The configuration can be changed between parse calls and the parser will pick up the new settings.
+
+```java
+import com.github.javaparser.ParserConfiguration;
+
+ParserConfiguration config = new ParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21)
+    .setCharacterEncoding(StandardCharsets.UTF_8)
+    .setStoreTokens(true)
+    .setLexicalPreservationEnabled(true);
+```
+
+## LanguageLevel enum
+
+All constants are nested in `ParserConfiguration.LanguageLevel`:
+
+```java
+ParserConfiguration.LanguageLevel.JAVA_21     // Java 21
+ParserConfiguration.LanguageLevel.POPULAR     // Alias: Java 11 (default)
+ParserConfiguration.LanguageLevel.CURRENT     // Alias: Java 25
+ParserConfiguration.LanguageLevel.BLEEDING_EDGE // Alias: Java 25
+ParserConfiguration.LanguageLevel.RAW         // null — no validation
+```
+
+See [Java version support](/advanced/java-version-support) for the complete list.
+
+## Configuration options
+
+### setLanguageLevel / getLanguageLevel
+
+```java
+config.setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+LanguageLevel level = config.getLanguageLevel();
+```
+
+Sets which Java version the parser validates against. Default: `POPULAR` (Java 11).
+
+### setCharacterEncoding / getCharacterEncoding
+
+```java
+import java.nio.charset.StandardCharsets;
+config.setCharacterEncoding(StandardCharsets.UTF_8);
+Charset encoding = config.getCharacterEncoding();
+```
+
+The encoding used when reading files or streams. Default: UTF-8.
+
+### setStoreTokens / isStoreTokens
+
+```java
+config.setStoreTokens(true);  // default
+boolean stored = config.isStoreTokens();
+```
+
+When `true`, every AST node stores references to its backing tokens. Required for `node.getTokenRange()` and comment attribution. Disabling it saves memory but prevents token-level access. Default: `true`.
+
+<Note>
+  Disabling token storage also implicitly disables comment attribution (`setAttributeComments` is overridden to `false`).
+</Note>
+
+### setAttributeComments / isAttributeComments
+
+```java
+config.setAttributeComments(true);  // default
+boolean attributed = config.isAttributeComments();
+```
+
+When `true`, `CommentsInserter` runs after parsing and assigns each comment to the AST node it most likely belongs to. Default: `true`.
+
+### setLexicalPreservationEnabled / isLexicalPreservationEnabled
+
+```java
+config.setLexicalPreservationEnabled(true);
+boolean enabled = config.isLexicalPreservationEnabled();
+```
+
+When `true`, `LexicalPreservingPrinter.setup()` is automatically called on every parsed `CompilationUnit`. Default: `false`.
+
+### setSymbolResolver / getSymbolResolver
+
+```java
+import com.github.javaparser.resolution.SymbolResolver;
+
+config.setSymbolResolver(new JavaSymbolSolver(typeSolver));
+Optional<SymbolResolver> resolver = config.getSymbolResolver();
+```
+
+Attaches a symbol resolver. When set, it is injected into every parsed `CompilationUnit` so AST nodes can call `calculateResolvedType()` and `resolve()`. Default: `null` (no resolver).
+
+### setPreprocessUnicodeEscapes / isPreprocessUnicodeEscapes
+
+```java
+config.setPreprocessUnicodeEscapes(true);
+boolean preprocess = config.isPreprocessUnicodeEscapes();
+```
+
+When `true`, unicode escapes (`\uXXXX`) are resolved before parsing. The AST contains actual Unicode characters; source positions still reference the original file. Default: `false`.
+
+### setTabSize / getTabSize
+
+```java
+config.setTabSize(4);
+int tabSize = config.getTabSize();
+```
+
+The number of columns a `TAB` character advances the column counter. Affects position information in `Range` objects. Default: `1`.
+
+### setDetectOriginalLineSeparator / isDetectOriginalLineSeparator
+
+```java
+config.setDetectOriginalLineSeparator(true);  // default
+boolean detect = config.isDetectOriginalLineSeparator();
+```
+
+When `true`, the original line separator (`\n`, `\r\n`, or `\r`) is detected and stored on the root node via `Node.LINE_SEPARATOR_KEY`. Default: `true`.
+
+### setDoNotAssignCommentsPrecedingEmptyLines
+
+```java
+config.setDoNotAssignCommentsPrecedingEmptyLines(true);  // default
+```
+
+When `true`, comments that are separated from the next node by one or more blank lines are not attributed to that node. Default: `true`.
+
+### setIgnoreAnnotationsWhenAttributingComments
+
+```java
+config.setIgnoreAnnotationsWhenAttributingComments(false);  // default
+```
+
+When `true`, annotations are ignored when determining which node a comment belongs to. Default: `false`.
+
+### getProcessors
+
+```java
+List<Supplier<Processor>> processors = config.getProcessors();
+processors.add(() -> new MyCustomProcessor());
+```
+
+Returns the mutable list of pre/post-processing hooks. You can add custom `Processor` implementations to run additional logic before or after each parse. The default processors handle Unicode escape resolution, line-ending detection, comment attribution, language-level validation, symbol resolver injection, and lexical preservation setup.

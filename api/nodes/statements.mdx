@@ -1,0 +1,242 @@
+---
+title: "Statement AST nodes reference"
+description: "API reference for JavaParser statement nodes: BlockStmt, IfStmt, ForStmt, ReturnStmt, TryStmt, SwitchStmt, and all other Java statement types."
+---
+
+Statement nodes in `com.github.javaparser.ast.stmt` represent control-flow and block-level constructs. Each statement class has typed accessors for its sub-parts — conditions, bodies, initializers, etc.
+
+## BlockStmt
+
+Represents a block of statements enclosed in `{ ... }`. Used as method bodies, if-branches, loop bodies, and standalone blocks.
+
+```java
+import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.Statement;
+
+BlockStmt body = method.getBody().orElseThrow();
+
+body.getStatements();                      // NodeList<Statement>
+body.addStatement("System.out.println();"); // convenience: add from string
+body.addStatement(0, stmt);               // insert at position 0
+body.isEmpty();
+```
+
+## ExpressionStmt
+
+Wraps an expression that appears as a statement (e.g., a method call or assignment on its own line).
+
+```java
+import com.github.javaparser.ast.stmt.ExpressionStmt;
+
+cu.findAll(ExpressionStmt.class).forEach(exprStmt -> {
+    exprStmt.getExpression();    // the wrapped Expression
+});
+```
+
+## IfStmt
+
+Represents an `if`/`else` statement.
+
+```java
+import com.github.javaparser.ast.stmt.IfStmt;
+
+cu.findAll(IfStmt.class).forEach(ifStmt -> {
+    ifStmt.getCondition();       // Expression
+    ifStmt.getThenStmt();        // Statement (the then-branch)
+    ifStmt.getElseStmt();        // Optional<Statement> (the else-branch)
+
+    // Check for else-if chains
+    ifStmt.getElseStmt()
+        .filter(e -> e instanceof IfStmt)
+        .ifPresent(chain -> System.out.println("else-if chain"));
+});
+```
+
+## ForStmt
+
+Represents a traditional `for (init; condition; update) { ... }` loop.
+
+```java
+import com.github.javaparser.ast.stmt.ForStmt;
+
+cu.findAll(ForStmt.class).forEach(forStmt -> {
+    forStmt.getInitialization();  // NodeList<Expression>
+    forStmt.getCompare();         // Optional<Expression>
+    forStmt.getUpdate();          // NodeList<Expression>
+    forStmt.getBody();            // Statement
+});
+```
+
+## ForEachStmt
+
+Represents an enhanced `for (Type var : iterable) { ... }` loop.
+
+```java
+import com.github.javaparser.ast.stmt.ForEachStmt;
+
+cu.findAll(ForEachStmt.class).forEach(forEach -> {
+    forEach.getVariable();   // VariableDeclarationExpr
+    forEach.getIterable();   // Expression
+    forEach.getBody();       // Statement
+});
+```
+
+## WhileStmt
+
+Represents a `while (condition) { ... }` loop.
+
+```java
+import com.github.javaparser.ast.stmt.WhileStmt;
+
+cu.findAll(WhileStmt.class).forEach(w -> {
+    w.getCondition();
+    w.getBody();
+});
+```
+
+## DoStmt
+
+Represents a `do { ... } while (condition)` loop.
+
+```java
+import com.github.javaparser.ast.stmt.DoStmt;
+
+cu.findAll(DoStmt.class).forEach(d -> {
+    d.getCondition();
+    d.getBody();
+});
+```
+
+## ReturnStmt
+
+Represents a `return` statement.
+
+```java
+import com.github.javaparser.ast.stmt.ReturnStmt;
+
+cu.findAll(ReturnStmt.class).forEach(ret -> {
+    ret.getExpression();   // Optional<Expression> — absent for plain "return;"
+});
+```
+
+## ThrowStmt
+
+Represents a `throw` statement.
+
+```java
+import com.github.javaparser.ast.stmt.ThrowStmt;
+
+cu.findAll(ThrowStmt.class).forEach(thr -> {
+    thr.getExpression();   // the thrown expression
+});
+```
+
+## TryStmt
+
+Represents a `try`/`catch`/`finally` block.
+
+```java
+import com.github.javaparser.ast.stmt.TryStmt;
+import com.github.javaparser.ast.stmt.CatchClause;
+
+cu.findAll(TryStmt.class).forEach(tryStmt -> {
+    tryStmt.getTryBlock();            // BlockStmt
+    tryStmt.getCatchClauses();        // NodeList<CatchClause>
+    tryStmt.getFinallyBlock();        // Optional<BlockStmt>
+    tryStmt.getResources();           // NodeList<Expression> — try-with-resources
+
+    tryStmt.getCatchClauses().forEach(clause -> {
+        clause.getParameter();        // Parameter (the caught variable)
+        clause.getBody();             // BlockStmt
+        // Multi-catch: parameter type is UnionType
+        clause.getParameter().getType(); // may be UnionType
+    });
+});
+```
+
+## SwitchStmt
+
+Represents a `switch` statement (as opposed to a switch expression).
+
+```java
+import com.github.javaparser.ast.stmt.SwitchStmt;
+import com.github.javaparser.ast.stmt.SwitchEntry;
+
+cu.findAll(SwitchStmt.class).forEach(sw -> {
+    sw.getSelector();       // Expression — the switch target
+    sw.getEntries();        // NodeList<SwitchEntry>
+
+    sw.getEntries().forEach(entry -> {
+        entry.getLabels();      // labels (may be empty for default)
+        entry.getStatements();  // NodeList<Statement>
+        entry.getType();        // SwitchEntry.Type: STATEMENT_GROUP, BLOCK, EXPRESSION, THROWS_STATEMENT
+    });
+});
+```
+
+## AssertStmt
+
+Represents an `assert` statement.
+
+```java
+import com.github.javaparser.ast.stmt.AssertStmt;
+
+cu.findAll(AssertStmt.class).forEach(a -> {
+    a.getCheck();       // the condition expression
+    a.getMessage();     // Optional<Expression> — the detail message
+});
+```
+
+## BreakStmt / ContinueStmt
+
+```java
+import com.github.javaparser.ast.stmt.BreakStmt;
+import com.github.javaparser.ast.stmt.ContinueStmt;
+
+cu.findAll(BreakStmt.class).forEach(br -> {
+    br.getLabel();   // Optional<SimpleName> — labeled break
+});
+
+cu.findAll(ContinueStmt.class).forEach(cont -> {
+    cont.getLabel(); // Optional<SimpleName> — labeled continue
+});
+```
+
+## YieldStmt
+
+Represents a `yield` statement inside a `switch` expression (Java 13+).
+
+```java
+import com.github.javaparser.ast.stmt.YieldStmt;
+
+cu.findAll(YieldStmt.class).forEach(y -> {
+    y.getExpression();  // the yielded value
+});
+```
+
+## ExplicitConstructorInvocationStmt
+
+Represents `this(...)` or `super(...)` in constructor bodies.
+
+```java
+import com.github.javaparser.ast.stmt.ExplicitConstructorInvocationStmt;
+
+cu.findAll(ExplicitConstructorInvocationStmt.class).forEach(call -> {
+    call.isThis();          // true for this(), false for super()
+    call.getArguments();
+    call.getExpression();   // Optional<Expression> — qualified super call
+});
+```
+
+## LabeledStmt
+
+Represents a labeled statement like `outer: for (...) { ... }`.
+
+```java
+import com.github.javaparser.ast.stmt.LabeledStmt;
+
+cu.findAll(LabeledStmt.class).forEach(labeled -> {
+    labeled.getLabel().asString();  // the label name
+    labeled.getStatement();         // the labeled statement
+});
+```

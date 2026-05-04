@@ -1,0 +1,143 @@
+---
+title: "Printing Java ASTs: pretty-print and output formats"
+description: "Print JavaParser ASTs as formatted Java source, XML, YAML, or DOT graph using DefaultPrettyPrinter, XmlPrinter, YamlPrinter, and DotPrinter."
+---
+
+After parsing or modifying a Java AST, you need to turn it back into text. JavaParser ships with several printers: a configurable pretty printer for standard Java output, and specialised printers for XML, YAML, and DOT graph formats. This guide covers each one with usage examples.
+
+## DefaultPrettyPrinter
+
+`DefaultPrettyPrinter` is the standard choice for generating Java source from an AST. It reformats everything — whitespace, indentation, and line breaks are determined by the printer configuration, not the original source.
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.printer.DefaultPrettyPrinter;
+
+CompilationUnit cu = StaticJavaParser.parse(
+    "public class Hello{public void greet(){System.out.println(\"hi\");}}"
+);
+
+// Print with default configuration
+String output = new DefaultPrettyPrinter().print(cu);
+System.out.println(output);
+```
+
+Output:
+```java
+public class Hello {
+
+    public void greet() {
+        System.out.println("hi");
+    }
+}
+```
+
+### cu.toString()
+
+Calling `cu.toString()` is equivalent to `new DefaultPrettyPrinter().print(cu)` — it uses the default printer under the hood:
+
+```java
+System.out.println(cu.toString()); // same result
+```
+
+### Configuring the pretty printer
+
+Customise indentation, printing options, and more via `DefaultPrettyPrinterVisitor` and printer configuration:
+
+```java
+import com.github.javaparser.printer.DefaultPrettyPrinter;
+import com.github.javaparser.printer.configuration.DefaultPrinterConfiguration;
+import com.github.javaparser.printer.configuration.DefaultConfigurationOption;
+import com.github.javaparser.printer.configuration.PrinterConfiguration.ConfigOption;
+
+DefaultPrinterConfiguration config = new DefaultPrinterConfiguration();
+// Indent with tabs instead of spaces
+config.addOption(new DefaultConfigurationOption(ConfigOption.INDENTATION,
+    new Indentation(Indentation.IndentType.TABS, 1)));
+
+DefaultPrettyPrinter printer = new DefaultPrettyPrinter(config);
+System.out.println(printer.print(cu));
+```
+
+## LexicalPreservingPrinter
+
+When you make targeted changes and want to preserve the original formatting in unchanged sections, use `LexicalPreservingPrinter`. See [Lexical preservation](/guides/lexical-preservation) for a full guide.
+
+```java
+import com.github.javaparser.printer.lexicalpreservation.LexicalPreservingPrinter;
+
+// Setup before any modifications
+LexicalPreservingPrinter.setup(cu);
+
+// ... make changes ...
+
+String result = LexicalPreservingPrinter.print(cu);
+```
+
+## XmlPrinter
+
+`XmlPrinter` serialises the AST structure to XML, which is useful for visualising the tree or processing it with XML tools.
+
+```java
+import com.github.javaparser.printer.XmlPrinter;
+
+CompilationUnit cu = StaticJavaParser.parse(
+    "class Foo { int x = 1; }"
+);
+
+// true = output node properties as XML attributes
+XmlPrinter printer = new XmlPrinter(true);
+System.out.println(printer.output(cu));
+```
+
+Example output (abbreviated):
+```xml
+<root type="CompilationUnit">
+  <types type="ClassOrInterfaceDeclaration" name="Foo">
+    <members type="FieldDeclaration">
+      <variables type="VariableDeclarator" name="x">
+        <initializer type="IntegerLiteralExpr" value="1"/>
+      </variables>
+    </members>
+  </types>
+</root>
+```
+
+## YamlPrinter
+
+`YamlPrinter` outputs the AST as YAML. Useful for diffing ASTs or feeding them into configuration-aware pipelines.
+
+```java
+import com.github.javaparser.printer.YamlPrinter;
+
+YamlPrinter printer = new YamlPrinter(true);
+System.out.println(printer.output(cu));
+```
+
+## DotPrinter
+
+`DotPrinter` outputs the AST in [DOT format](https://graphviz.org/doc/info/lang.html) for visualisation with Graphviz.
+
+```java
+import com.github.javaparser.printer.DotPrinter;
+
+DotPrinter printer = new DotPrinter(true);
+String dot = printer.output(cu);
+System.out.println(dot);
+// Feed into: echo "..." | dot -Tpng -o ast.png
+```
+
+## Choosing a printer
+
+| Printer | Output format | Use when |
+|---|---|---|
+| `DefaultPrettyPrinter` | Java source | You want clean, reformatted Java output |
+| `LexicalPreservingPrinter` | Java source | You want to preserve original formatting in unchanged regions |
+| `XmlPrinter` | XML | You need machine-readable AST structure |
+| `YamlPrinter` | YAML | You prefer YAML for diffs or tooling |
+| `DotPrinter` | DOT / Graphviz | You want to visualise the tree graphically |
+
+<Tip>
+  For code transformation tools (refactoring, code generation), prefer `LexicalPreservingPrinter` when the input file already exists and you want minimal diffs in version control. Use `DefaultPrettyPrinter` when generating new files from scratch.
+</Tip>

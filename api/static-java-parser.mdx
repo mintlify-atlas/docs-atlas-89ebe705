@@ -1,0 +1,128 @@
+---
+title: "StaticJavaParser class reference"
+description: "API reference for StaticJavaParser — the static convenience API that wraps JavaParser, throws on errors, and uses thread-local configuration."
+---
+
+`StaticJavaParser` is a static convenience wrapper around `JavaParser`. Instead of returning a `ParseResult<T>`, each method throws `ParseProblemException` if the source is invalid — which makes it ideal for quick one-off parsing where you want to fail fast. Configuration is stored in a thread-local `ParserConfiguration`, so each thread can have its own settings.
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+
+// One-liner parse — throws ParseProblemException on error
+CompilationUnit cu = StaticJavaParser.parse("class Hello {}");
+```
+
+## Configuration
+
+`StaticJavaParser` uses a thread-local `ParserConfiguration`. All `parse*` methods on the current thread use the same configuration object until it is replaced.
+
+```java
+import com.github.javaparser.ParserConfiguration;
+
+// Get the current thread's configuration and mutate it
+StaticJavaParser.getParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+
+// Replace the configuration entirely
+ParserConfiguration config = new ParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+StaticJavaParser.setConfiguration(config);
+```
+
+<Warning>
+  `StaticJavaParser.getParserConfiguration()` returns the thread-local configuration. In multi-threaded code, each thread has its own configuration — mutations in one thread do not affect others.
+</Warning>
+
+## Parsing compilation units
+
+All overloads return `CompilationUnit` directly and throw `ParseProblemException` on error.
+
+| Method | Source |
+|---|---|
+| `parse(String code)` | Java source string |
+| `parse(Path path)` | File at the given path |
+| `parse(File file)` | A `File` object |
+| `parse(InputStream in)` | An input stream (closed after parsing) |
+| `parse(Reader reader)` | A reader (closed after parsing) |
+| `parseResource(String path)` | Classpath resource (no leading `/`) |
+
+```java
+import java.nio.file.Paths;
+
+// From string
+CompilationUnit cu = StaticJavaParser.parse("class Foo {}");
+
+// From file path
+CompilationUnit cu = StaticJavaParser.parse(
+    Paths.get("src/main/java/com/example/Foo.java")
+);
+
+// From classpath resource
+CompilationUnit cu = StaticJavaParser.parseResource(
+    "com/example/templates/Template.java"
+);
+```
+
+## Parsing code fragments
+
+These methods parse Java constructs smaller than a full file. All throw `ParseProblemException` on invalid input.
+
+| Method | Input example | Return type |
+|---|---|---|
+| `parseBlock(String)` | `"{ int x = 1; return x; }"` | `BlockStmt` |
+| `parseStatement(String)` | `"int x = 42;"` | `Statement` |
+| `parseExpression(String)` | `"a + b"` | `T extends Expression` |
+| `parseImport(String)` | `"import java.util.List;"` | `ImportDeclaration` |
+| `parseAnnotation(String)` | `"@Override"` | `AnnotationExpr` |
+| `parseBodyDeclaration(String)` | `"public void foo() {}"` | `BodyDeclaration<?>` |
+| `parseAnnotationBodyDeclaration(String)` | `"String value();"` | `BodyDeclaration<?>` |
+| `parseClassOrInterfaceType(String)` | `"List<String>"` | `ClassOrInterfaceType` |
+| `parseType(String)` | `"int"` | `Type` |
+| `parseTypeDeclaration(String)` | `"class Foo {}"` | `TypeDeclaration<?>` |
+| `parseModuleDeclaration(String)` | `"module com.example {}"` | `ModuleDeclaration` |
+| `parseModuleDirective(String)` | `"exports com.example;"` | `ModuleDirective` |
+| `parseTypeParameter(String)` | `"T extends Serializable"` | `TypeParameter` |
+| `parseMethodDeclaration(String)` | `"void foo() {}"` | `MethodDeclaration` |
+| `parseParameter(String)` | `"int[] x"` | `Parameter` |
+| `parseName(String)` | `"com.example.Foo"` | `Name` |
+| `parseSimpleName(String)` | `"Foo"` | `SimpleName` |
+| `parsePackageDeclaration(String)` | `"package com.example;"` | `PackageDeclaration` |
+| `parseVariableDeclarationExpr(String)` | `"int x = 2;"` | `VariableDeclarationExpr` |
+| `parseExplicitConstructorInvocationStmt(String)` | `"super(\"hello\");"` | `ExplicitConstructorInvocationStmt` |
+| `parseArrayInitializerExpr(String)` | `"{1, 2, 3}"` | `ArrayInitializerExpr` |
+| `parseJavadoc(String content, boolean isMarkdown)` | Javadoc text | `Javadoc` |
+
+## Javadoc parsing
+
+```java
+import com.github.javaparser.javadoc.Javadoc;
+
+// Parse traditional /** ... */ Javadoc content
+Javadoc jdoc = StaticJavaParser.parseJavadoc(
+    "Returns the name.\n * @return the name",
+    false
+);
+
+// Parse Markdown-style /// Javadoc (Java 23+)
+Javadoc mdJdoc = StaticJavaParser.parseJavadoc(markdownContent, true);
+```
+
+## Error handling
+
+`StaticJavaParser` methods throw `ParseProblemException` when parsing fails:
+
+```java
+import com.github.javaparser.ParseProblemException;
+
+try {
+    CompilationUnit cu = StaticJavaParser.parse("class Broken {");
+} catch (ParseProblemException e) {
+    // List<Problem>
+    e.getProblems().forEach(p ->
+        System.err.println(p.getVerboseMessage())
+    );
+}
+```
+
+When you need the `ParseResult<T>` wrapper (to inspect problems even on partial success), use `JavaParser` instead. See the [JavaParser reference](/api/java-parser) for details.

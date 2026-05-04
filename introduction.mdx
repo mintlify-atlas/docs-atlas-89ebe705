@@ -1,0 +1,67 @@
+---
+title: "JavaParser: parse and analyze Java source code"
+description: "JavaParser is an open-source Java library for parsing, traversing, and transforming Java source code (Java 1.0–25) via a typed Abstract Syntax Tree API."
+---
+
+JavaParser turns Java source code into a structured, traversable Abstract Syntax Tree (AST) that your program can read, analyze, and modify. Whether you're building a static analysis tool, a code generator, a refactoring utility, or a linter, JavaParser gives you a typed, programmatic representation of Java source — no string parsing required. It supports every Java version from 1.0 through Java 25, including preview features.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Parse any Java construct" icon="file-code" href="/guides/parsing-java-code">
+    Parse full compilation units, individual expressions, statements, type declarations, and more — from files, strings, or streams.
+  </Card>
+  <Card title="Traverse with visitors" icon="sitemap" href="/concepts/visitors">
+    Walk the AST using the built-in visitor pattern: `VoidVisitorAdapter`, `GenericVisitorAdapter`, or `ModifierVisitor`.
+  </Card>
+  <Card title="Modify and regenerate" icon="pen" href="/guides/modifying-ast">
+    Add, remove, or change any AST node and print the updated source back using the pretty printer or lexical-preserving printer.
+  </Card>
+  <Card title="Resolve symbols" icon="magnifying-glass" href="/guides/symbol-resolution">
+    Use JavaSymbolSolver to resolve type references, find declarations, and infer types across source files and classpaths.
+  </Card>
+  <Card title="Preserve original formatting" icon="align-left" href="/guides/lexical-preservation">
+    Apply minimal-diff edits with `LexicalPreservingPrinter` to keep formatting intact in generated output.
+  </Card>
+  <Card title="Configure the parser" icon="sliders" href="/advanced/configuration">
+    Set the target language level, character encoding, token storage, and plug in custom processors via `ParserConfiguration`.
+  </Card>
+</CardGroup>
+
+## Modules
+
+JavaParser is split into three published artifacts. Choose only the ones you need.
+
+| Module | Artifact ID | Purpose |
+|---|---|---|
+| Core parser | `javaparser-core` | Parse Java source and manipulate the AST. Includes the pretty printer and lexical-preserving printer. |
+| Symbol solver | `javaparser-symbol-solver-core` | Adds type resolution and symbol lookup on top of the core parser. Depends on `javaparser-core`. |
+| Serialization | `javaparser-core-serialization` | Serialize and deserialize the AST to and from JSON. Depends on `javaparser-core`. |
+
+<Note>
+  If you need symbol resolution, add `javaparser-symbol-solver-core` — it transitively includes the core parser. You do not need to declare both.
+</Note>
+
+## Java compatibility
+
+JavaParser requires Java 8 or later to run. It can parse source code written for any Java version from 1.0 through Java 25.
+
+## License
+
+JavaParser is dual-licensed. You may use it under the terms of either:
+
+- **LGPL 3.0** — [LICENSE.LGPL](https://github.com/javaparser/javaparser/blob/master/LICENSE.LGPL)
+- **Apache License 2.0** — [LICENSE.APACHE](https://github.com/javaparser/javaparser/blob/master/LICENSE.APACHE)
+
+Choose whichever license suits your project.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Parse a Java file and traverse its methods in a few lines of code.
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Add JavaParser to your Maven or Gradle build.
+  </Card>
+</CardGroup>

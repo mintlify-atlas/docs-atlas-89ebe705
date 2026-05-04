@@ -1,0 +1,178 @@
+---
+title: "Type solvers: configuring symbol resolution backends"
+description: "Configure symbol resolution backends: ReflectionTypeSolver, JavaParserTypeSolver, JarTypeSolver, and CombinedTypeSolver to resolve Java types from any source."
+---
+
+JavaSymbolSolver delegates type lookup to pluggable **type solver** implementations. Each solver knows how to find class declarations in a particular source: the JVM classpath, your project's source files, a JAR file, or an in-memory registry. In real projects you combine multiple solvers into a `CombinedTypeSolver` so the resolver can find types from all relevant locations.
+
+## Available type solvers
+
+### ReflectionTypeSolver
+
+Resolves types from the running JVM's classpath using reflection. This covers `java.lang`, `java.util`, `java.io`, and any other JDK or library class loaded by the current JVM.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+
+// true (default) = include only JDK classes (java.*, javax.*)
+// false = include ALL classes on the JVM classpath
+ReflectionTypeSolver jdkSolver = new ReflectionTypeSolver();
+ReflectionTypeSolver fullClasspathSolver = new ReflectionTypeSolver(false);
+```
+
+<Note>
+  Use `new ReflectionTypeSolver(false)` if your project classes are on the running JVM's classpath (e.g., in a Maven plugin or IDE plugin context). Otherwise, stick with the default `true` for JDK-only resolution.
+</Note>
+
+### JavaParserTypeSolver
+
+Resolves types by parsing the Java source files under a root directory. This is the right solver for types defined in your own project.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.JavaParserTypeSolver;
+import java.io.File;
+import java.nio.file.Paths;
+
+// Provide the root of the source tree (corresponds to the package root)
+JavaParserTypeSolver sourceSolver =
+    new JavaParserTypeSolver(new File("src/main/java"));
+
+// Or with a Path
+JavaParserTypeSolver sourceSolverPath =
+    new JavaParserTypeSolver(Paths.get("src/main/java"));
+```
+
+The solver assumes that the directory structure mirrors the Java package structure (e.g., `src/main/java/com/example/Foo.java` → `com.example.Foo`).
+
+### JarTypeSolver
+
+Resolves types from a compiled JAR file. Use this for third-party library dependencies.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
+import java.io.IOException;
+
+JarTypeSolver jarSolver = JarTypeSolver.getJarTypeSolver("libs/mylib-1.0.jar");
+
+// Or with Path
+JarTypeSolver jarSolverPath = new JarTypeSolver(Paths.get("libs/mylib-1.0.jar"));
+```
+
+### ClassLoaderTypeSolver
+
+Resolves types using a specific `ClassLoader`. Useful in plugin or framework contexts where you have a custom class loader.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.ClassLoaderTypeSolver;
+
+ClassLoader classLoader = MyPlugin.class.getClassLoader();
+ClassLoaderTypeSolver clSolver = new ClassLoaderTypeSolver(classLoader);
+```
+
+### MemoryTypeSolver
+
+Stores type declarations in memory. Useful for testing or for types that are generated programmatically.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.MemoryTypeSolver;
+import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+
+MemoryTypeSolver memorySolver = new MemoryTypeSolver();
+// Add declarations programmatically
+// memorySolver.addDeclaration("com.example.Foo", someResolvedDeclaration);
+```
+
+## CombinedTypeSolver
+
+`CombinedTypeSolver` wraps multiple type solvers and queries them in order until one succeeds. Use it whenever your codebase depends on types from more than one source.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.JavaParserTypeSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
+import java.io.IOException;
+
+CombinedTypeSolver typeSolver = new CombinedTypeSolver(
+    new ReflectionTypeSolver(),                           // JDK types
+    new JavaParserTypeSolver(new File("src/main/java")), // project sources
+    JarTypeSolver.getJarTypeSolver("libs/guava.jar")    // external library
+);
+```
+
+The solvers are queried in the order they are passed to the constructor. If a solver throws an exception instead of returning "not found," the default behaviour is to propagate it and stop the chain. Use the exception-handler constructor to control this:
+
+```java
+import java.util.function.Predicate;
+
+// Ignore NullPointerExceptions from any solver, try the next one instead
+CombinedTypeSolver tolerantSolver = new CombinedTypeSolver(
+    CombinedTypeSolver.ExceptionHandlers.getTypeBasedWhitelist(NullPointerException.class),
+    new ReflectionTypeSolver(),
+    new JavaParserTypeSolver(new File("src/main/java"))
+);
+```
+
+## TypeSolverBuilder: fluent API
+
+`TypeSolverBuilder` provides a more readable way to assemble a `CombinedTypeSolver`:
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.TypeSolverBuilder;
+import com.github.javaparser.resolution.TypeSolver;
+
+TypeSolver solver = new TypeSolverBuilder()
+    .withCurrentJRE()                               // current JVM's JDK
+    .withSourceCode(Paths.get("src/main/java"))     // project sources
+    .withJAR(Paths.get("libs/mylib.jar"))           // a JAR dependency
+    .build();
+```
+
+## Attaching to the parser
+
+Once you have a `TypeSolver`, wrap it in `JavaSymbolSolver` and set it on the `ParserConfiguration`:
+
+```java
+import com.github.javaparser.symbolsolver.JavaSymbolSolver;
+import com.github.javaparser.StaticJavaParser;
+
+JavaSymbolSolver symbolSolver = new JavaSymbolSolver(typeSolver);
+StaticJavaParser.getParserConfiguration()
+    .setSymbolResolver(symbolSolver);
+```
+
+From this point on, every parsed `CompilationUnit` supports `calculateResolvedType()`, `resolve()`, and related calls on its AST nodes. See [Symbol resolution](/guides/symbol-resolution) for usage examples.
+
+## Typical multi-module project setup
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.*;
+import com.github.javaparser.symbolsolver.JavaSymbolSolver;
+import com.github.javaparser.StaticJavaParser;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.List;
+import java.util.stream.Collectors;
+
+// Collect all JARs from the libs directory
+List<TypeSolver> jarSolvers = Files.walk(Paths.get("libs"))
+    .filter(p -> p.toString().endsWith(".jar"))
+    .map(p -> {
+        try {
+            return (TypeSolver) JarTypeSolver.getJarTypeSolver(p.toString());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    })
+    .collect(Collectors.toList());
+
+// Build the combined solver
+CombinedTypeSolver typeSolver = new CombinedTypeSolver();
+typeSolver.add(new ReflectionTypeSolver());
+typeSolver.add(new JavaParserTypeSolver(new File("src/main/java")));
+jarSolvers.forEach(typeSolver::add);
+
+StaticJavaParser.getParserConfiguration()
+    .setSymbolResolver(new JavaSymbolSolver(typeSolver));
+```

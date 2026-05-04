@@ -1,0 +1,174 @@
+---
+title: "Type solvers API reference"
+description: "API reference for JavaParser type solvers: ReflectionTypeSolver, JavaParserTypeSolver, JarTypeSolver, CombinedTypeSolver, and TypeSolverBuilder options."
+---
+
+Type solvers are the backends that `JavaSymbolSolver` queries to find type declarations. Each solver knows how to look up classes in a specific source — the JVM classpath, source files, a JAR, or an in-memory registry. This page documents the constructor signatures and key options for each solver.
+
+All type solvers implement `com.github.javaparser.resolution.TypeSolver`.
+
+## ReflectionTypeSolver
+
+Resolves types using the running JVM's class loader via reflection.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+
+// JDK classes only (java.*, javax.*, sun.*, etc.)
+ReflectionTypeSolver jdkOnly = new ReflectionTypeSolver();
+ReflectionTypeSolver jdkOnly2 = new ReflectionTypeSolver(true);
+
+// All classes on the running JVM's classpath
+ReflectionTypeSolver allClasses = new ReflectionTypeSolver(false);
+```
+
+<ParamField path="jdkOnly" type="boolean" default="true">
+  When `true`, only JDK classes are accessible. When `false`, all classes loaded by the current JVM are accessible — useful in plugin/tool contexts where project classes are already on the classpath.
+</ParamField>
+
+## JavaParserTypeSolver
+
+Resolves types by parsing Java source files under a root directory.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.JavaParserTypeSolver;
+import java.io.File;
+import java.nio.file.Paths;
+
+// From File
+JavaParserTypeSolver solver = new JavaParserTypeSolver(new File("src/main/java"));
+
+// From Path
+JavaParserTypeSolver solver = new JavaParserTypeSolver(Paths.get("src/main/java"));
+
+// With custom ParserConfiguration
+ParserConfiguration config = new ParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+JavaParserTypeSolver solver = new JavaParserTypeSolver(
+    Paths.get("src/main/java"), config
+);
+```
+
+<ParamField path="sourceRoot" type="File | Path" required>
+  Root directory of the Java source tree. The directory structure must mirror the package structure — `src/main/java/com/example/Foo.java` → `com.example.Foo`.
+</ParamField>
+
+<ParamField path="parserConfiguration" type="ParserConfiguration">
+  Optional custom configuration for the parser used internally to parse source files. Defaults to a new `ParserConfiguration()`.
+</ParamField>
+
+## JarTypeSolver
+
+Resolves types from a compiled JAR file.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.JarTypeSolver;
+import java.io.IOException;
+
+// Static factory (preferred — throws checked IOException)
+JarTypeSolver solver = JarTypeSolver.getJarTypeSolver("libs/mylib.jar");
+
+// Constructor overloads
+JarTypeSolver solver = new JarTypeSolver("libs/mylib.jar");
+JarTypeSolver solver = new JarTypeSolver(new File("libs/mylib.jar"));
+JarTypeSolver solver = new JarTypeSolver(Paths.get("libs/mylib.jar"));
+```
+
+<ParamField path="pathToJar" type="String | File | Path" required>
+  Absolute or relative path to the JAR file. The JAR is opened and its class entries are indexed at construction time.
+</ParamField>
+
+## CombinedTypeSolver
+
+Wraps multiple `TypeSolver` instances and queries them in order until one succeeds.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
+
+// Varargs constructor
+CombinedTypeSolver solver = new CombinedTypeSolver(
+    new ReflectionTypeSolver(),
+    new JavaParserTypeSolver(new File("src/main/java"))
+);
+
+// Add solvers after construction
+CombinedTypeSolver solver = new CombinedTypeSolver();
+solver.add(new ReflectionTypeSolver());
+solver.add(new JarTypeSolver("libs/guava.jar"));
+```
+
+### Exception handling
+
+By default, any exception from a solver is propagated and stops the chain. You can configure exception handling:
+
+```java
+import java.util.function.Predicate;
+
+// Ignore NullPointerExceptions from any solver
+CombinedTypeSolver tolerant = new CombinedTypeSolver(
+    CombinedTypeSolver.ExceptionHandlers.getTypeBasedWhitelist(NullPointerException.class),
+    new ReflectionTypeSolver(),
+    new JavaParserTypeSolver(new File("src/main/java"))
+);
+```
+
+Available `ExceptionHandlers`:
+
+| Handler | Behaviour |
+|---|---|
+| `IGNORE_NONE` (default) | Propagates all exceptions |
+| `IGNORE_ALL` | Ignores all exceptions, tries next solver |
+| `getTypeBasedWhitelist(Class...)` | Ignores listed exception types |
+| `getTypeBasedBlacklist(Class...)` | Propagates listed exception types, ignores others |
+
+## ClassLoaderTypeSolver
+
+Resolves types using a custom `ClassLoader`.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.ClassLoaderTypeSolver;
+
+ClassLoader loader = Thread.currentThread().getContextClassLoader();
+ClassLoaderTypeSolver solver = new ClassLoaderTypeSolver(loader);
+```
+
+<ParamField path="classLoader" type="ClassLoader" required>
+  The class loader to use for type resolution. Classes must be loadable by this loader.
+</ParamField>
+
+## MemoryTypeSolver
+
+Holds type declarations in memory. Primarily used for testing or for types that are constructed programmatically.
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.MemoryTypeSolver;
+
+MemoryTypeSolver solver = new MemoryTypeSolver();
+// Add declarations as needed:
+// solver.addDeclaration("com.example.Foo", resolvedDeclaration);
+```
+
+## TypeSolverBuilder
+
+Fluent builder for assembling a `CombinedTypeSolver`:
+
+```java
+import com.github.javaparser.symbolsolver.resolution.typesolvers.TypeSolverBuilder;
+import com.github.javaparser.resolution.TypeSolver;
+
+TypeSolver solver = new TypeSolverBuilder()
+    .withCurrentJRE()                              // ReflectionTypeSolver(true)
+    .withSourceCode(Paths.get("src/main/java"))    // JavaParserTypeSolver
+    .withJAR(Paths.get("libs/mylib.jar"))          // JarTypeSolver
+    .build();                                      // returns CombinedTypeSolver
+```
+
+Available builder methods:
+
+| Method | Adds |
+|---|---|
+| `withCurrentJRE()` | `ReflectionTypeSolver(true)` |
+| `with(TypeSolver)` | Any custom solver |
+| `withSourceCode(Path)` | `JavaParserTypeSolver` |
+| `withJAR(Path)` | `JarTypeSolver` |
+| `build()` | Returns `CombinedTypeSolver` |

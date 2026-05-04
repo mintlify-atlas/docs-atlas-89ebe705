@@ -1,0 +1,155 @@
+---
+title: "JavaSymbolSolver reference"
+description: "API reference for JavaSymbolSolver — the SymbolResolver implementation that enables type resolution and declaration lookup on JavaParser AST nodes."
+---
+
+`JavaSymbolSolver` implements the `SymbolResolver` interface and bridges the JavaParser AST with the symbol resolution machinery. Once attached to a `ParserConfiguration`, it enriches every parsed `CompilationUnit` so that AST nodes can call `calculateResolvedType()`, `resolve()`, and related methods.
+
+```java
+import com.github.javaparser.symbolsolver.JavaSymbolSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.CombinedTypeSolver;
+import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver;
+import com.github.javaparser.StaticJavaParser;
+
+CombinedTypeSolver typeSolver = new CombinedTypeSolver(
+    new ReflectionTypeSolver()
+);
+JavaSymbolSolver symbolSolver = new JavaSymbolSolver(typeSolver);
+
+StaticJavaParser.getParserConfiguration()
+    .setSymbolResolver(symbolSolver);
+```
+
+## Constructor
+
+```java
+JavaSymbolSolver(TypeSolver typeSolver)
+```
+
+Creates a symbol solver backed by the given `TypeSolver`. In practice, `typeSolver` is almost always a `CombinedTypeSolver` composed of multiple backends.
+
+## Resolution methods on AST nodes
+
+After attaching the solver, the following methods become available directly on AST nodes. They delegate to `JavaSymbolSolver` internally.
+
+### calculateResolvedType() on expressions
+
+Any `Expression` node can have its type resolved:
+
+```java
+import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.resolution.types.ResolvedType;
+
+cu.findAll(Expression.class).forEach(expr -> {
+    try {
+        ResolvedType type = expr.calculateResolvedType();
+        System.out.println(expr + " : " + type.describe());
+    } catch (Exception e) {
+        // Symbol not resolvable
+    }
+});
+```
+
+### resolve() on declarations
+
+Declaration nodes expose `resolve()` to get a `ResolvedDeclaration`:
+
+```java
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+
+cu.findAll(MethodDeclaration.class).forEach(m -> {
+    try {
+        ResolvedMethodDeclaration resolved = m.resolve();
+        System.out.println(m.getNameAsString()
+            + " declared in: " + resolved.declaringType().getQualifiedName()
+            + " returns: " + resolved.getReturnType().describe());
+    } catch (Exception e) {
+        // unresolvable
+    }
+});
+```
+
+### resolve() on call expressions
+
+```java
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.resolution.declarations.ResolvedMethodDeclaration;
+
+cu.findAll(MethodCallExpr.class).forEach(call -> {
+    try {
+        ResolvedMethodDeclaration decl = call.resolve();
+        System.out.println(call.getNameAsString()
+            + " -> " + decl.declaringType().getQualifiedName()
+            + "." + decl.getName());
+    } catch (Exception e) {
+        // ignore
+    }
+});
+```
+
+### resolve() on type references
+
+```java
+import com.github.javaparser.ast.type.ClassOrInterfaceType;
+import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration;
+
+cu.findAll(ClassOrInterfaceType.class).forEach(t -> {
+    try {
+        ResolvedReferenceTypeDeclaration decl = t.resolve().asReferenceType()
+            .getTypeDeclaration().orElseThrow();
+        System.out.println(t.getNameAsString()
+            + " -> " + decl.getQualifiedName());
+    } catch (Exception e) {
+        // unresolvable
+    }
+});
+```
+
+## ResolvedType API
+
+`ResolvedType` is the return type of `calculateResolvedType()`. Key methods:
+
+```java
+ResolvedType type = expr.calculateResolvedType();
+
+type.describe();               // "java.util.List<java.lang.String>"
+type.isPrimitive();
+type.isReferenceType();
+type.isArray();
+type.isVoid();
+type.isNull();
+
+// For reference types
+if (type.isReferenceType()) {
+    var refType = type.asReferenceType();
+    refType.getQualifiedName();         // "java.util.List"
+    refType.getTypeDeclaration();       // Optional<ResolvedReferenceTypeDeclaration>
+    refType.getTypeParametersMap();     // type arguments
+    refType.getAllMethods();            // all inherited + declared methods
+    refType.getAllFields();             // all fields
+}
+```
+
+## Error handling
+
+Symbol resolution can fail when a type is not on any configured solver's path. Always wrap resolution calls:
+
+```java
+import com.github.javaparser.resolution.UnsolvedSymbolException;
+
+try {
+    ResolvedType type = expr.calculateResolvedType();
+} catch (UnsolvedSymbolException e) {
+    System.err.println("Cannot resolve symbol: " + e.getName());
+} catch (UnsupportedOperationException e) {
+    // Feature not yet implemented for this node type
+} catch (RuntimeException e) {
+    // Other resolution errors
+}
+```
+
+## See also
+
+- [Symbol resolution guide](/guides/symbol-resolution) — step-by-step setup and usage
+- [Type solvers reference](/api/symbol-solver/type-solvers) — configuring type solver backends

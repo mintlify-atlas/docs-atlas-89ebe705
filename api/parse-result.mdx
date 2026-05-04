@@ -1,0 +1,134 @@
+---
+title: "ParseResult class reference"
+description: "API reference for ParseResult — the container returned by JavaParser.parse() methods, holding the AST, parse problems, and comments collection."
+---
+
+`ParseResult<T>` is the return type of every `JavaParser.parse*()` method. It wraps three things: the parsed AST (if parsing succeeded), a list of `Problem` objects (errors and warnings), and an optional `CommentsCollection` with all comments found in the source.
+
+```java
+import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParseResult;
+import com.github.javaparser.ast.CompilationUnit;
+
+ParseResult<CompilationUnit> result = new JavaParser().parse("class Hello {}");
+```
+
+Unlike `StaticJavaParser`, which throws on failure, `JavaParser` always returns a `ParseResult` — even when parsing fails. This lets you inspect problems without exception handling.
+
+## isSuccessful()
+
+```java
+boolean ok = result.isSuccessful();
+```
+
+Returns `true` if and only if the result is non-null **and** no problems were recorded. A partial parse (AST present but with problems) returns `false`.
+
+## getResult()
+
+```java
+Optional<CompilationUnit> cu = result.getResult();
+cu.ifPresent(tree -> { /* use the AST */ });
+```
+
+Returns the parsed AST, or `Optional.empty()` if parsing failed completely. A partial result may be present even when `isSuccessful()` is `false`.
+
+## getProblems()
+
+```java
+List<Problem> problems = result.getProblems();
+problems.forEach(p -> System.err.println(p.getVerboseMessage()));
+```
+
+Returns the list of `Problem` objects encountered during parsing. Problems are sorted by their start position in the source file. An empty list means no problems.
+
+### Problem API
+
+Each `Problem` has:
+
+```java
+import com.github.javaparser.Problem;
+
+Problem problem = result.getProblem(0);
+
+problem.getMessage();         // short error description
+problem.getVerboseMessage();  // message with location info
+problem.getLocation();        // Optional<TokenRange> — where the problem is
+problem.getCause();           // Optional<Throwable> — underlying exception
+```
+
+## ifSuccessful()
+
+```java
+result.ifSuccessful(cu -> {
+    // only called when isSuccessful() == true
+    System.out.println(cu.getTypes());
+});
+```
+
+Calls the consumer with the AST only if parsing was fully successful. No-op on failure.
+
+## getCommentsCollection()
+
+```java
+Optional<CommentsCollection> comments = result.getCommentsCollection();
+comments.ifPresent(cc -> {
+    cc.getComments().forEach(c ->
+        System.out.println(c.getContent())
+    );
+});
+```
+
+Returns all comments found in the source file, regardless of whether they were attributed to AST nodes.
+
+## getSourcePath() / setSourcePath()
+
+```java
+Optional<Path> path = result.getSourcePath();
+result.setSourcePath(Paths.get("src/main/java/Foo.java"));
+```
+
+An optional absolute `Path` to the source file. Set automatically by `SourceRoot` and `JavaParser.parse(Path)` to correlate problems with their originating file, even when parsing fails and no `CompilationUnit` is produced.
+
+## Common usage patterns
+
+### Check and use
+
+```java
+if (result.isSuccessful()) {
+    CompilationUnit cu = result.getResult().get();
+    // process cu
+} else {
+    for (Problem p : result.getProblems()) {
+        System.err.println(p.getVerboseMessage());
+    }
+}
+```
+
+### Partial parse: AST present with problems
+
+```java
+// A partial parse may succeed partially — AST is non-null but has problems
+result.getResult().ifPresent(cu -> {
+    // process cu even if there were non-fatal problems
+});
+if (!result.getProblems().isEmpty()) {
+    result.getProblems().forEach(p ->
+        System.err.println("Warning: " + p.getVerboseMessage())
+    );
+}
+```
+
+### Batch parsing with SourceRoot
+
+```java
+import com.github.javaparser.utils.SourceRoot;
+import java.nio.file.Paths;
+
+SourceRoot root = new SourceRoot(Paths.get("src/main/java"));
+List<ParseResult<CompilationUnit>> results = root.tryToParseParallelized();
+
+long failCount = results.stream()
+    .filter(r -> !r.isSuccessful())
+    .count();
+System.out.println(failCount + " files failed to parse");
+```

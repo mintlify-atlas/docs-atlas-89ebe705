@@ -1,0 +1,376 @@
+---
+title: "AST node types in JavaParser"
+description: "A reference to every category of AST node in JavaParser — declarations, expressions, statements, and types — with the key classes and methods in each."
+---
+
+Every element of a Java program maps to a concrete subclass of `Node`. JavaParser ships with over 100 such classes, organised into four packages. This page walks through the base class, then each category, so you know which class to use when reading, searching, or building an AST.
+
+## The Node base class
+
+All AST nodes extend `com.github.javaparser.ast.Node`. The base class provides the methods you will use most often:
+
+<AccordionGroup>
+  <Accordion title="Navigating the tree">
+
+```java
+// Direct children of this node
+List<Node> children = node.getChildNodes();
+
+// Immediate parent (empty if this is the root)
+Optional<Node> parent = node.getParentNode();
+
+// Walk up to the nearest ancestor of a given type
+Optional<MethodDeclaration> method = node.findAncestor(MethodDeclaration.class);
+
+// Walk up to the root of the tree
+Node root = node.findRootNode();
+
+// Find the enclosing CompilationUnit
+Optional<CompilationUnit> cu = node.findCompilationUnit();
+```
+
+  </Accordion>
+  <Accordion title="Searching the subtree">
+
+```java
+// All nodes of a type anywhere under this node (pre-order)
+List<MethodCallExpr> calls = cu.findAll(MethodCallExpr.class);
+
+// With a predicate
+List<MethodDeclaration> publicMethods = cu.findAll(
+    MethodDeclaration.class,
+    m -> m.isPublic()
+);
+
+// The first match, stopping early
+Optional<ReturnStmt> firstReturn = cu.findFirst(ReturnStmt.class);
+
+// Walk every node with a consumer
+cu.walk(MethodCallExpr.class, call ->
+    System.out.println(call.getNameAsString())
+);
+
+// Walk with a specific traversal order
+cu.walk(Node.TreeTraversal.BREADTHFIRST, node ->
+    System.out.println(node.getClass().getSimpleName())
+);
+```
+
+  </Accordion>
+  <Accordion title="Source position">
+
+```java
+// Range covers line/column of the first and last character
+Optional<Range> range = node.getRange();
+range.ifPresent(r -> System.out.println(
+    r.begin.line + ":" + r.begin.column
+    + " – " + r.end.line + ":" + r.end.column
+));
+
+// Convenience check
+boolean hasPosition = node.hasRange();
+```
+
+  </Accordion>
+  <Accordion title="Comments">
+
+```java
+// Comment directly attributed to this node
+Optional<Comment> comment = node.getComment();
+
+// All comments anywhere inside this node's subtree
+List<Comment> all = node.getAllContainedComments();
+
+// Attach a comment programmatically
+node.setLineComment("Reviewed 2024-01-15");
+node.setBlockComment("TODO: optimise this");
+```
+
+  </Accordion>
+  <Accordion title="Modifying and removing">
+
+```java
+// Try to remove this node from its parent
+boolean removed = node.remove();
+
+// Replace this node with another in its parent
+node.replace(newNode);
+
+// Remove even if not directly removable (walks up the tree)
+node.removeForced();
+```
+
+  </Accordion>
+</AccordionGroup>
+
+## Body declarations (body/)
+
+The `com.github.javaparser.ast.body` package contains declarations — the things that appear inside a type or at the top level of a compilation unit.
+
+<Tabs>
+  <Tab title="Type declarations">
+
+| Class | Represents |
+|---|---|
+| `ClassOrInterfaceDeclaration` | `class` or `interface` |
+| `EnumDeclaration` | `enum` |
+| `RecordDeclaration` | `record` (Java 16+) |
+| `AnnotationDeclaration` | `@interface` |
+
+```java
+ClassOrInterfaceDeclaration cls = cu
+    .findFirst(ClassOrInterfaceDeclaration.class)
+    .orElseThrow();
+
+System.out.println(cls.getNameAsString());  // "Hello"
+System.out.println(cls.isInterface());      // false
+System.out.println(cls.isAbstract());       // false
+
+// Implemented interfaces
+cls.getImplementedTypes().forEach(t ->
+    System.out.println("implements " + t.getNameAsString())
+);
+
+// Extended class (for classes)
+cls.getExtendedTypes().forEach(t ->
+    System.out.println("extends " + t.getNameAsString())
+);
+```
+
+  </Tab>
+  <Tab title="Method &amp; constructor">
+
+| Class | Represents |
+|---|---|
+| `MethodDeclaration` | Instance or static method |
+| `ConstructorDeclaration` | Constructor |
+| `CompactConstructorDeclaration` | Record compact constructor |
+| `InitializerDeclaration` | Static or instance initializer block |
+
+```java
+MethodDeclaration method = cls.getMethods().get(0);
+
+System.out.println(method.getNameAsString());
+System.out.println(method.getType());          // return type
+System.out.println(method.getModifiers());     // public, static, …
+
+// Parameters
+method.getParameters().forEach(p -> {
+    System.out.println(p.getNameAsString() + " : " + p.getType());
+});
+
+// Body (absent for abstract/interface methods)
+method.getBody().ifPresent(body ->
+    System.out.println(body.getStatements().size() + " statements")
+);
+```
+
+  </Tab>
+  <Tab title="Fields">
+
+| Class | Represents |
+|---|---|
+| `FieldDeclaration` | One or more variable declarations sharing a type |
+| `VariableDeclarator` | Individual variable within a `FieldDeclaration` |
+
+```java
+// A FieldDeclaration may declare several variables: int x = 1, y = 2;
+cls.findAll(FieldDeclaration.class).forEach(field -> {
+    field.getVariables().forEach(var -> {
+        System.out.println(var.getNameAsString()
+            + " : " + var.getType()
+            + " = " + var.getInitializer().map(Object::toString).orElse("<none>"));
+    });
+});
+```
+
+  </Tab>
+</Tabs>
+
+## Expression nodes (expr/)
+
+The `com.github.javaparser.ast.expr` package covers every expression — anything that produces a value or triggers a side effect.
+
+<Tabs>
+  <Tab title="Common expressions">
+
+| Class | Example |
+|---|---|
+| `NameExpr` | `myVariable` |
+| `FieldAccessExpr` | `System.out` |
+| `MethodCallExpr` | `list.add(item)` |
+| `ObjectCreationExpr` | `new ArrayList<>()` |
+| `AssignExpr` | `x = 5` |
+| `BinaryExpr` | `a + b`, `x > 0` |
+| `UnaryExpr` | `!flag`, `i++` |
+| `ConditionalExpr` | `a > b ? a : b` |
+| `CastExpr` | `(String) obj` |
+| `InstanceOfExpr` | `obj instanceof String` |
+| `LambdaExpr` | `x -> x * 2` |
+| `MethodReferenceExpr` | `String::valueOf` |
+| `SwitchExpr` | `switch` expression (Java 14+) |
+
+  </Tab>
+  <Tab title="Literals">
+
+| Class | Example |
+|---|---|
+| `IntegerLiteralExpr` | `42` |
+| `LongLiteralExpr` | `42L` |
+| `DoubleLiteralExpr` | `3.14` |
+| `BooleanLiteralExpr` | `true` |
+| `CharLiteralExpr` | `'A'` |
+| `StringLiteralExpr` | `"hello"` |
+| `TextBlockLiteralExpr` | `"""…"""` (Java 15+) |
+| `NullLiteralExpr` | `null` |
+
+```java
+// Find all string literals in the file
+cu.findAll(StringLiteralExpr.class).forEach(lit ->
+    System.out.println(lit.asString()) // value without quotes
+);
+```
+
+  </Tab>
+  <Tab title="Method calls">
+
+```java
+// Find every call to a method named "println"
+cu.findAll(MethodCallExpr.class,
+        call -> call.getNameAsString().equals("println"))
+    .forEach(call -> {
+        // Scope is the receiver (Optional because static imports have no scope)
+        call.getScope().ifPresent(s ->
+            System.out.println("receiver: " + s)
+        );
+        // Arguments
+        call.getArguments().forEach(arg ->
+            System.out.println("  arg: " + arg)
+        );
+    });
+```
+
+  </Tab>
+</Tabs>
+
+## Statement nodes (stmt/)
+
+The `com.github.javaparser.ast.stmt` package covers all statements.
+
+| Class | Represents |
+|---|---|
+| `BlockStmt` | `{ … }` — a list of statements |
+| `ExpressionStmt` | A statement wrapping an expression |
+| `IfStmt` | `if`/`else` |
+| `ForStmt` | Traditional `for (;;)` loop |
+| `ForEachStmt` | Enhanced `for (x : y)` loop |
+| `WhileStmt` | `while` loop |
+| `DoStmt` | `do`/`while` loop |
+| `ReturnStmt` | `return` |
+| `ThrowStmt` | `throw` |
+| `TryStmt` | `try`/`catch`/`finally` |
+| `SwitchStmt` | `switch` statement |
+| `BreakStmt` / `ContinueStmt` | `break` / `continue` |
+| `AssertStmt` | `assert` |
+| `YieldStmt` | `yield` inside a `switch` expression |
+
+```java
+// Collect all return statements that return a literal
+cu.findAll(ReturnStmt.class,
+        r -> r.getExpression()
+              .map(e -> e instanceof LiteralExpr)
+              .orElse(false))
+    .forEach(r -> System.out.println("Literal return: " + r));
+
+// Inspect an if statement
+cu.findFirst(IfStmt.class).ifPresent(ifStmt -> {
+    System.out.println("Condition: " + ifStmt.getCondition());
+    System.out.println("Then: "      + ifStmt.getThenStmt());
+    ifStmt.getElseStmt().ifPresent(e ->
+        System.out.println("Else: " + e)
+    );
+});
+```
+
+## Type nodes (type/)
+
+The `com.github.javaparser.ast.type` package represents type references — not declarations, but usages of types in fields, parameters, return types, and casts.
+
+| Class | Represents |
+|---|---|
+| `ClassOrInterfaceType` | `String`, `List<Integer>`, `com.example.Foo` |
+| `PrimitiveType` | `int`, `boolean`, `double`, … |
+| `ArrayType` | `int[]`, `String[][]` |
+| `VoidType` | `void` in method signatures |
+| `VarType` | `var` (Java 10+) |
+| `WildcardType` | `?`, `? extends Foo`, `? super Bar` |
+| `IntersectionType` | `Foo & Bar` in type bounds |
+| `UnionType` | `IOException | SQLException` in `catch` |
+| `TypeParameter` | `T` in `<T extends Comparable<T>>` |
+
+```java
+// Find all parameters typed as "String"
+cu.findAll(Parameter.class,
+        p -> p.getType().asString().equals("String"))
+    .forEach(p -> System.out.println("String param: " + p.getNameAsString()));
+
+// Check if a method returns a primitive
+cu.findAll(MethodDeclaration.class).forEach(m -> {
+    if (m.getType().isPrimitiveType()) {
+        System.out.println(m.getNameAsString() + " returns a primitive");
+    }
+});
+```
+
+## NodeList
+
+`NodeList<N>` is the container JavaParser uses for every ordered collection of child nodes (parameters, statements, arguments, imports, …). It implements `java.util.List<N>` and also participates in the AST observer machinery.
+
+```java
+// NodeList from a method's parameter list
+NodeList<Parameter> params = method.getParameters();
+
+// Standard List operations
+params.add(new Parameter(new ClassOrInterfaceType("String"), "name"));
+params.remove(0);
+params.set(0, newParam);
+
+// Stream it
+params.stream()
+    .filter(p -> p.getType().isPrimitiveType())
+    .forEach(p -> System.out.println("Primitive param: " + p.getNameAsString()));
+
+// Collectors.toNodeList() convenience collector
+import static com.github.javaparser.ast.NodeList.toNodeList;
+
+NodeList<Parameter> stringParams = params.stream()
+    .filter(p -> p.getType().asString().equals("String"))
+    .collect(toNodeList());
+```
+
+<Note>
+  Adding a node to a `NodeList` automatically sets that node's parent. A node can have only one parent, so adding the same instance to two lists produces undefined behaviour. Use `node.clone()` if you need the same node in multiple places.
+</Note>
+
+## Optional values
+
+Many properties on AST nodes are genuinely optional in the Java language. JavaParser exposes these as `Optional<T>`:
+
+```java
+// Comment (any node may or may not have one)
+Optional<Comment> comment = method.getComment();
+
+// Else branch of an if statement
+Optional<Statement> elseBranch = ifStmt.getElseStmt();
+
+// Body of an abstract method
+Optional<BlockStmt> body = method.getBody();
+
+// Initializer of a variable
+Optional<Expression> init = varDeclarator.getInitializer();
+
+// Source range (absent for manually constructed nodes)
+Optional<Range> range = node.getRange();
+```
+
+Treat any `get*()` that returns `Optional` as potentially absent — do not call `.get()` without checking first.

@@ -1,0 +1,231 @@
+---
+title: "Expression AST nodes reference"
+description: "API reference for JavaParser expression nodes: MethodCallExpr, BinaryExpr, LambdaExpr, LiteralExpr variants, NameExpr, ObjectCreationExpr, and more."
+---
+
+Expression nodes in `com.github.javaparser.ast.expr` represent everything that produces a value or has a side effect at the expression level. This page documents the most commonly used expression classes and their key methods.
+
+## MethodCallExpr
+
+Represents a method call like `obj.method(arg1, arg2)`.
+
+```java
+import com.github.javaparser.ast.expr.MethodCallExpr;
+
+cu.findAll(MethodCallExpr.class).forEach(call -> {
+    call.getNameAsString();          // "method"
+    call.getScope();                 // Optional<Expression> — the receiver ("obj")
+    call.getArguments();             // NodeList<Expression>
+    call.getTypeArguments();         // Optional<NodeList<Type>> — generic type args
+
+    // Modification
+    call.setName("newMethodName");
+    call.addArgument(StaticJavaParser.parseExpression("42"));
+});
+```
+
+## BinaryExpr
+
+Represents a binary operation like `a + b` or `x > 0`.
+
+```java
+import com.github.javaparser.ast.expr.BinaryExpr;
+
+cu.findAll(BinaryExpr.class).forEach(bin -> {
+    bin.getLeft();                // left operand Expression
+    bin.getRight();               // right operand Expression
+    bin.getOperator();            // BinaryExpr.Operator enum
+
+    // Available operators: PLUS, MINUS, MULTIPLY, DIVIDE, REMAINDER,
+    // AND, OR, BINARY_AND, BINARY_OR, XOR,
+    // EQUALS, NOT_EQUALS, LESS, LESS_EQUALS, GREATER, GREATER_EQUALS,
+    // LEFT_SHIFT, SIGNED_RIGHT_SHIFT, UNSIGNED_RIGHT_SHIFT
+});
+```
+
+## NameExpr
+
+Represents a simple name reference like a variable or field access without a scope.
+
+```java
+import com.github.javaparser.ast.expr.NameExpr;
+
+cu.findAll(NameExpr.class).forEach(name -> {
+    name.getNameAsString();   // "myVariable"
+    name.resolve();           // symbol resolution (requires symbol solver)
+});
+```
+
+## FieldAccessExpr
+
+Represents `obj.field` — a qualified field access.
+
+```java
+import com.github.javaparser.ast.expr.FieldAccessExpr;
+
+cu.findAll(FieldAccessExpr.class).forEach(access -> {
+    access.getScope();           // the object expression (left of the dot)
+    access.getNameAsString();    // the field name
+});
+```
+
+## ObjectCreationExpr
+
+Represents `new MyClass(args)`.
+
+```java
+import com.github.javaparser.ast.expr.ObjectCreationExpr;
+
+cu.findAll(ObjectCreationExpr.class).forEach(creation -> {
+    creation.getType();          // ClassOrInterfaceType
+    creation.getArguments();     // NodeList<Expression>
+    creation.getScope();         // Optional<Expression> — outer instance for inner classes
+    creation.getAnonymousClassBody(); // Optional<NodeList<BodyDeclaration<?>>>
+});
+```
+
+## AssignExpr
+
+Represents `target = value` or compound assignment like `x += 1`.
+
+```java
+import com.github.javaparser.ast.expr.AssignExpr;
+
+cu.findAll(AssignExpr.class).forEach(assign -> {
+    assign.getTarget();      // left side
+    assign.getValue();       // right side
+    assign.getOperator();    // AssignExpr.Operator: ASSIGN, PLUS, MINUS, etc.
+});
+```
+
+## UnaryExpr
+
+Represents `!flag`, `i++`, `--j`, `~bits`, `+num`, `-num`.
+
+```java
+import com.github.javaparser.ast.expr.UnaryExpr;
+
+cu.findAll(UnaryExpr.class).forEach(unary -> {
+    unary.getExpression();   // the operand
+    unary.getOperator();     // UnaryExpr.Operator: LOGICAL_COMPLEMENT, PREFIX_INCREMENT, etc.
+    unary.isPostfix();       // true for i++, i--
+    unary.isPrefix();        // true for ++i, --i, !x, -x
+});
+```
+
+## LambdaExpr
+
+Represents `x -> x * 2` or `(a, b) -> { return a + b; }`.
+
+```java
+import com.github.javaparser.ast.expr.LambdaExpr;
+
+cu.findAll(LambdaExpr.class).forEach(lambda -> {
+    lambda.getParameters();         // NodeList<Parameter>
+    lambda.getBody();               // Statement (ExpressionStmt or BlockStmt)
+    lambda.isEnclosingParameters(); // true if parameters have parentheses
+});
+```
+
+## MethodReferenceExpr
+
+Represents `String::valueOf` or `obj::method`.
+
+```java
+import com.github.javaparser.ast.expr.MethodReferenceExpr;
+
+cu.findAll(MethodReferenceExpr.class).forEach(ref -> {
+    ref.getScope();          // Expression — left of ::
+    ref.getIdentifier();     // String — right of ::
+});
+```
+
+## ConditionalExpr
+
+Represents `condition ? thenExpr : elseExpr`.
+
+```java
+import com.github.javaparser.ast.expr.ConditionalExpr;
+
+cu.findAll(ConditionalExpr.class).forEach(cond -> {
+    cond.getCondition();
+    cond.getThenExpr();
+    cond.getElseExpr();
+});
+```
+
+## CastExpr
+
+Represents `(Type) expression`.
+
+```java
+import com.github.javaparser.ast.expr.CastExpr;
+
+cu.findAll(CastExpr.class).forEach(cast -> {
+    cast.getType();          // the target type
+    cast.getExpression();    // the value being cast
+});
+```
+
+## InstanceOfExpr
+
+Represents `obj instanceof String` or the pattern form `obj instanceof String s` (Java 16+).
+
+```java
+import com.github.javaparser.ast.expr.InstanceOfExpr;
+import com.github.javaparser.ast.expr.PatternExpr;
+
+cu.findAll(InstanceOfExpr.class).forEach(iof -> {
+    iof.getExpression();     // the tested object
+    iof.getType();           // the type being tested
+    iof.getPattern();        // Optional<PatternExpr> — binding variable (Java 16+)
+});
+```
+
+## Literal expressions
+
+| Class | Example | Key method |
+|---|---|---|
+| `IntegerLiteralExpr` | `42` | `asInt()` |
+| `LongLiteralExpr` | `42L` | `asLong()` |
+| `DoubleLiteralExpr` | `3.14` | `asDouble()` |
+| `BooleanLiteralExpr` | `true` | `getValue()` |
+| `CharLiteralExpr` | `'A'` | `asChar()` |
+| `StringLiteralExpr` | `"hello"` | `asString()` (value without quotes) |
+| `TextBlockLiteralExpr` | `"""..."""` | `asString()` |
+| `NullLiteralExpr` | `null` | — |
+
+```java
+import com.github.javaparser.ast.expr.StringLiteralExpr;
+
+cu.findAll(StringLiteralExpr.class).forEach(s ->
+    System.out.println(s.asString()) // value without surrounding quotes
+);
+```
+
+## SwitchExpr
+
+Represents `switch` as an expression (Java 14+).
+
+```java
+import com.github.javaparser.ast.expr.SwitchExpr;
+
+cu.findAll(SwitchExpr.class).forEach(sw -> {
+    sw.getSelector();        // the switch target expression
+    sw.getEntries();         // NodeList<SwitchEntry>
+});
+```
+
+## VariableDeclarationExpr
+
+Represents a local variable declaration like `int x = 1, y = 2`.
+
+```java
+import com.github.javaparser.ast.expr.VariableDeclarationExpr;
+
+cu.findAll(VariableDeclarationExpr.class).forEach(decl -> {
+    decl.getVariables();     // NodeList<VariableDeclarator>
+    decl.getCommonType();    // the shared declared type
+    decl.isFinal();
+});
+```

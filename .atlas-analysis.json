@@ -1,0 +1,115 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "JavaParser",
+  "projectDescription": "A Java library for parsing, analyzing, and manipulating Java source code (Java 1.0–25) through a rich Abstract Syntax Tree API with symbol resolution capabilities.",
+  "theme": "luma",
+  "primaryColor": "#040404",
+  "lightColor": null,
+  "darkColor": "#040404",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/ast-overview",
+              "concepts/nodes-and-types",
+              "concepts/visitors",
+              "concepts/tokens-and-comments"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/parsing-java-code",
+              "guides/traversing-ast",
+              "guides/modifying-ast",
+              "guides/pretty-printing",
+              "guides/lexical-preservation",
+              "guides/symbol-resolution"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/type-solvers",
+              "advanced/configuration",
+              "advanced/serialization",
+              "advanced/java-version-support"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core API",
+            "pages": [
+              "api/java-parser",
+              "api/static-java-parser",
+              "api/parser-configuration",
+              "api/parse-result"
+            ]
+          },
+          {
+            "group": "AST Nodes",
+            "pages": [
+              "api/nodes/compilation-unit",
+              "api/nodes/declarations",
+              "api/nodes/expressions",
+              "api/nodes/statements",
+              "api/nodes/types"
+            ]
+          },
+          {
+            "group": "Symbol Solver",
+            "pages": [
+              "api/symbol-solver/java-symbol-solver",
+              "api/symbol-solver/type-solvers"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Full Java 1.0–25 parsing support including preview features",
+    "Rich Abstract Syntax Tree (AST) with typed node hierarchy",
+    "Visitor pattern API (VoidVisitor, GenericVisitor, ModifierVisitor)",
+    "Symbol resolution via JavaSymbolSolver for type inference and declaration linking",
+    "Lexical-preserving printer for code modifications with minimal diff",
+    "Multiple output formats: pretty-print, XML, YAML, DOT graph",
+    "AST serialization to/from JSON via javaparser-core-serialization",
+    "Source root utilities for parsing entire Java projects",
+    "Configurable language level validation (Java 1.0 through Java 25)",
+    "Javadoc parsing and manipulation support"
+  ],
+  "publicApiSurface": [
+    "JavaParser — main parser class with parse() methods for all Java constructs",
+    "StaticJavaParser — static convenience API for quick parsing",
+    "ParserConfiguration — language level, symbol resolver, processors configuration",
+    "CompilationUnit — root AST node representing a Java source file",
+    "Node — base class for all AST nodes with parent/child navigation",
+    "VoidVisitor / GenericVisitor / ModifierVisitor — visitor interfaces for AST traversal",
+    "LexicalPreservingPrinter — printer that preserves original formatting",
+    "PrettyPrinter / DefaultPrettyPrinter — configurable code pretty-printer",
+    "JavaSymbolSolver — symbol resolver implementation",
+    "TypeSolver / CombinedTypeSolver — pluggable type resolution backends",
+    "ReflectionTypeSolver — resolve types from JVM classpath via reflection",
+    "JarTypeSolver / JavaParserTypeSolver — resolve types from JARs and source files",
+    "SourceRoot — batch-parse all Java files under a directory",
+    "ProjectRoot / ParserCollectionStrategy — multi-module project parsing",
+    "ParseResult — wraps parse output with success/failure and problems list"
+  ]
+}

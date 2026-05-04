@@ -1,0 +1,200 @@
+---
+title: "Traversing the AST with visitors and search methods"
+description: "Walk JavaParser's Abstract Syntax Tree using findAll, findFirst, walk, and the visitor pattern to locate, inspect, and collect any node type."
+---
+
+Once you have a `CompilationUnit`, you need to navigate its tree to find the nodes you care about. JavaParser offers three complementary approaches: **search methods** (`findAll`, `findFirst`, `walk`) for quick targeted lookups, **visitors** for structured recursive traversal, and **parent navigation** for walking up the tree. This guide covers all three with practical examples.
+
+## Quick search with findAll and findFirst
+
+Every `Node` exposes `findAll(Class<N>)` and `findFirst(Class<N>)`, which do a full pre-order subtree search for nodes of the given type.
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.stmt.ReturnStmt;
+
+CompilationUnit cu = StaticJavaParser.parse(
+    Paths.get("src/main/java/com/example/MyClass.java")
+);
+
+// Find every method declaration in the file
+List<MethodDeclaration> methods = cu.findAll(MethodDeclaration.class);
+methods.forEach(m -> System.out.println(m.getNameAsString()));
+
+// Find the first return statement (stops early)
+cu.findFirst(ReturnStmt.class).ifPresent(r ->
+    System.out.println("First return: " + r)
+);
+```
+
+### Filtering with a predicate
+
+Both `findAll` and `findFirst` accept an optional predicate to narrow results without a full-tree scan:
+
+```java
+// Only public methods
+List<MethodDeclaration> publicMethods = cu.findAll(
+    MethodDeclaration.class,
+    m -> m.isPublic()
+);
+
+// The first method call named "println"
+cu.findFirst(
+    MethodCallExpr.class,
+    call -> call.getNameAsString().equals("println")
+).ifPresent(System.out::println);
+```
+
+## Walking with a consumer
+
+`Node.walk(Class<N>, Consumer<N>)` is a convenience overload that calls your consumer for every matching node without collecting a list:
+
+```java
+// Print every string literal without building a list
+cu.walk(StringLiteralExpr.class, lit ->
+    System.out.println("String: " + lit.asString())
+);
+```
+
+You can also walk every node using the overload that takes just a consumer, or control the traversal order:
+
+```java
+// Visit every node in pre-order (default)
+cu.walk(node ->
+    System.out.println(node.getClass().getSimpleName())
+);
+
+// Breadth-first traversal
+cu.walk(Node.TreeTraversal.BREADTHFIRST, node ->
+    System.out.println(node.getClass().getSimpleName())
+);
+```
+
+Available traversal orders: `PREORDER`, `POSTORDER`, `BREADTHFIRST`, `DIRECT_CHILDREN`, `PARENTS_FIRST`.
+
+## Visitor pattern: VoidVisitorAdapter
+
+When you need to visit multiple node types in a single pass — especially across a deeply nested tree — implement `VoidVisitorAdapter`. Override only the `visit()` methods for the node types you care about; all others recurse automatically.
+
+```java
+import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.visitor.VoidVisitorAdapter;
+
+class AnalysisVisitor extends VoidVisitorAdapter<Void> {
+
+    @Override
+    public void visit(ClassOrInterfaceDeclaration n, Void arg) {
+        System.out.println("Class: " + n.getNameAsString());
+        super.visit(n, arg); // recurse into the class body
+    }
+
+    @Override
+    public void visit(MethodDeclaration n, Void arg) {
+        System.out.println("  Method: " + n.getNameAsString()
+            + " (" + n.getParameters().size() + " params)");
+        super.visit(n, arg); // recurse into the method body
+    }
+
+    @Override
+    public void visit(MethodCallExpr n, Void arg) {
+        System.out.println("    Call: " + n.getNameAsString());
+        super.visit(n, arg);
+    }
+}
+
+cu.accept(new AnalysisVisitor(), null);
+```
+
+<Warning>
+  Always call `super.visit(n, arg)` inside your override unless you intentionally want to stop recursion. Omitting it is the most common cause of visitors that silently skip nested constructs.
+</Warning>
+
+### Passing context through the argument
+
+The second type parameter `A` of `VoidVisitorAdapter<A>` lets you pass mutable state into every visit call without using instance fields:
+
+```java
+import java.util.ArrayList;
+import java.util.List;
+
+List<String> methodNames = new ArrayList<>();
+
+new VoidVisitorAdapter<List<String>>() {
+    @Override
+    public void visit(MethodDeclaration n, List<String> collector) {
+        collector.add(n.getNameAsString());
+        super.visit(n, collector);
+    }
+}.visit(cu, methodNames);
+
+System.out.println(methodNames);
+```
+
+## Navigating up: ancestors and parents
+
+From any node you can walk up the tree to find enclosing constructs:
+
+```java
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+
+cu.findAll(MethodCallExpr.class).forEach(call -> {
+    // Nearest enclosing MethodDeclaration
+    call.findAncestor(MethodDeclaration.class).ifPresent(enclosing ->
+        System.out.println(call.getNameAsString()
+            + " is inside method: " + enclosing.getNameAsString())
+    );
+
+    // Raw parent node
+    call.getParentNode().ifPresent(parent ->
+        System.out.println("  Parent type: " + parent.getClass().getSimpleName())
+    );
+});
+```
+
+`findAncestor(Class<N>)` walks up the chain and returns the first match, handling the cast for you.
+
+## Finding the CompilationUnit from any node
+
+Any node can locate the root of its tree:
+
+```java
+node.findCompilationUnit().ifPresent(cu -> {
+    System.out.println("File: " + cu.getStorage()
+        .map(s -> s.getFileName())
+        .orElse("(in-memory)"));
+});
+```
+
+## Combining approaches: a multi-node analysis
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import java.util.*;
+
+CompilationUnit cu = StaticJavaParser.parse(Paths.get("MyClass.java"));
+
+// Collect all private method names
+Set<String> privateMethods = new HashSet<>();
+cu.findAll(MethodDeclaration.class, m -> m.isPrivate())
+  .forEach(m -> privateMethods.add(m.getNameAsString()));
+
+// Collect all called method names
+Set<String> calledMethods = new HashSet<>();
+cu.walk(MethodCallExpr.class, call ->
+    calledMethods.add(call.getNameAsString())
+);
+
+// Dead code candidates: declared private, never called
+Set<String> unused = new HashSet<>(privateMethods);
+unused.removeAll(calledMethods);
+System.out.println("Potentially unused private methods: " + unused);
+```

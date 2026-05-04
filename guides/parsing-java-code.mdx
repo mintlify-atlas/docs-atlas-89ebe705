@@ -1,0 +1,223 @@
+---
+title: "Parsing Java source code with JavaParser"
+description: "Parse Java files, strings, streams, and code fragments using JavaParser and StaticJavaParser. Covers every parse entry point with real code examples."
+---
+
+JavaParser can parse Java source in many forms: full `.java` files, code strings, individual expressions, statement blocks, and more. This guide covers every parsing entry point — when to use `JavaParser` vs `StaticJavaParser`, how to handle parse errors, and how to parse code fragments you'll encounter in real-world tools.
+
+## JavaParser vs StaticJavaParser
+
+JavaParser provides two parsing APIs:
+
+| | `JavaParser` | `StaticJavaParser` |
+|---|---|---|
+| Instantiation | `new JavaParser(config)` | Static methods — no instantiation |
+| State reuse | Reuses internal parser state across calls | Creates a fresh parser per call |
+| Configuration | Per-instance `ParserConfiguration` | Thread-local `ParserConfiguration` |
+| Return type | `ParseResult<T>` — includes errors | Throws `ParseProblemException` on error |
+| Best for | Batch processing many files | Quick one-off parsing in tests or scripts |
+
+Use `JavaParser` when you parse many files in sequence (it avoids recreating internal state) or when you need fine-grained control over parse errors. Use `StaticJavaParser` for convenience when parsing one file or a small snippet.
+
+## Parsing a full compilation unit
+
+A **compilation unit** corresponds to one `.java` file.
+
+<Tabs>
+  <Tab title="From a file path">
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import java.nio.file.Paths;
+
+// Throws ParseProblemException if the source is invalid
+CompilationUnit cu = StaticJavaParser.parse(
+    Paths.get("src/main/java/com/example/MyClass.java")
+);
+```
+
+  </Tab>
+  <Tab title="From a String">
+
+```java
+CompilationUnit cu = StaticJavaParser.parse(
+    "package com.example;\n" +
+    "public class Hello {\n" +
+    "    public static void main(String[] args) {}\n" +
+    "}"
+);
+```
+
+  </Tab>
+  <Tab title="From an InputStream">
+
+```java
+import java.io.FileInputStream;
+
+try (FileInputStream in = new FileInputStream("MyClass.java")) {
+    CompilationUnit cu = StaticJavaParser.parse(in);
+}
+```
+
+  </Tab>
+  <Tab title="From a Reader">
+
+```java
+import java.io.StringReader;
+
+CompilationUnit cu = StaticJavaParser.parse(new StringReader(javaSource));
+```
+
+  </Tab>
+</Tabs>
+
+## Parsing code fragments
+
+JavaParser can parse any valid Java sub-construct — you don't need a full class or file wrapper.
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.stmt.Statement;
+import com.github.javaparser.ast.stmt.BlockStmt;
+
+// Parse a single expression
+Expression expr = StaticJavaParser.parseExpression("a + b * 2");
+
+// Parse a statement
+Statement stmt = StaticJavaParser.parseStatement("int x = 42;");
+
+// Parse a block of statements
+BlockStmt block = StaticJavaParser.parseBlock("{ int x = 1; return x + 1; }");
+
+// Parse a method declaration
+MethodDeclaration method = StaticJavaParser.parseMethodDeclaration(
+    "public int add(int a, int b) { return a + b; }"
+);
+
+// Parse a type reference
+var type = StaticJavaParser.parseType("List<String>");
+
+// Parse an import
+var imp = StaticJavaParser.parseImport("import java.util.List;");
+
+// Parse a type declaration
+var typeDecl = StaticJavaParser.parseTypeDeclaration("class Foo { int x; }");
+
+// Parse a module declaration
+var module = StaticJavaParser.parseModuleDeclaration("module com.example { }");
+```
+
+## Using JavaParser directly for batch processing
+
+When parsing many files, instantiate `JavaParser` once and reuse it. This avoids recreating the internal grammar parser on every call.
+
+```java
+import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParseResult;
+import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.ast.CompilationUnit;
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.List;
+
+ParserConfiguration config = new ParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+JavaParser parser = new JavaParser(config);
+
+// Parse several files with the same parser instance
+List<Path> files = Files.walk(Paths.get("src/main/java"))
+    .filter(p -> p.toString().endsWith(".java"))
+    .toList();
+
+for (Path file : files) {
+    ParseResult<CompilationUnit> result = parser.parse(file);
+    if (result.isSuccessful()) {
+        CompilationUnit cu = result.getResult().get();
+        // process cu
+    } else {
+        result.getProblems().forEach(p -> System.err.println(p.getMessage()));
+    }
+}
+```
+
+## Handling parse errors
+
+`JavaParser.parse()` returns a `ParseResult<T>` that carries both the result (if any) and a list of `Problem` objects. A result can be both partially successful (AST present) _and_ have problems.
+
+```java
+import com.github.javaparser.ParseResult;
+import com.github.javaparser.Problem;
+import com.github.javaparser.ast.CompilationUnit;
+
+ParseResult<CompilationUnit> result = new JavaParser().parse("class Broken {");
+
+if (!result.isSuccessful()) {
+    for (Problem problem : result.getProblems()) {
+        System.err.println(problem.getVerboseMessage());
+        // Includes location information if available
+        problem.getLocation().ifPresent(loc ->
+            System.err.println("  at " + loc)
+        );
+    }
+}
+```
+
+`StaticJavaParser` methods throw `ParseProblemException` instead of returning `ParseResult`. Catch it to inspect the problems:
+
+```java
+import com.github.javaparser.ParseProblemException;
+
+try {
+    CompilationUnit cu = StaticJavaParser.parse("class Broken {");
+} catch (ParseProblemException e) {
+    e.getProblems().forEach(p -> System.err.println(p.getVerboseMessage()));
+}
+```
+
+## Batch-parsing a source tree with SourceRoot
+
+For projects with many files, use `SourceRoot` to parse an entire directory tree at once. It handles recursive file discovery and optionally parallelises parsing.
+
+```java
+import com.github.javaparser.utils.SourceRoot;
+import com.github.javaparser.ParseResult;
+import com.github.javaparser.ast.CompilationUnit;
+import java.nio.file.Paths;
+import java.util.List;
+
+SourceRoot root = new SourceRoot(Paths.get("src/main/java"));
+
+// Parse all .java files and collect results
+List<ParseResult<CompilationUnit>> results = root.tryToParseParallelized();
+
+results.forEach(result -> {
+    if (result.isSuccessful()) {
+        result.getResult().ifPresent(cu -> {
+            // process each CompilationUnit
+        });
+    } else {
+        result.getProblems().forEach(p ->
+            System.err.println(p.getVerboseMessage())
+        );
+    }
+});
+```
+
+<Tip>
+  `SourceRoot` also supports a `Callback` interface that lets you process and optionally save modified files back to disk in one pass. See the `tryToParseParallelized(Callback)` overload.
+</Tip>
+
+## Setting the character encoding
+
+By default, JavaParser reads files as UTF-8. To use a different encoding, configure it in `ParserConfiguration`:
+
+```java
+import java.nio.charset.StandardCharsets;
+
+ParserConfiguration config = new ParserConfiguration()
+    .setCharacterEncoding(StandardCharsets.ISO_8859_1);
+StaticJavaParser.setConfiguration(config);
+```

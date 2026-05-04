@@ -1,0 +1,138 @@
+---
+title: "Installing JavaParser in Maven and Gradle"
+description: "Add javaparser-core, javaparser-symbol-solver-core, or javaparser-core-serialization to your Java project. Requires Java 8 or later."
+---
+
+JavaParser is published to Maven Central as three separate artifacts. Each artifact serves a distinct purpose — add only the ones your project needs. All three require Java 8 or later at runtime.
+
+## Choosing the right dependency
+
+| If you need… | Add this artifact |
+|---|---|
+| Parse Java source and manipulate the AST | `javaparser-core` |
+| Type resolution and cross-file symbol lookup | `javaparser-symbol-solver-core` |
+| Serialize the AST to/from JSON | `javaparser-core-serialization` |
+
+<Note>
+  `javaparser-symbol-solver-core` depends on `javaparser-core` and pulls it in transitively. If you need symbol resolution, you only need to declare the symbol solver — do not add both.
+</Note>
+
+---
+
+## javaparser-core
+
+The core parsing library. Provides `JavaParser`, `StaticJavaParser`, `CompilationUnit`, the full AST node hierarchy, visitors, the pretty printer, and `LexicalPreservingPrinter`. This is the right choice when you only need to parse, traverse, or modify source code without resolving type references.
+
+<CodeGroup>
+
+```xml pom.xml
+<dependency>
+    <groupId>com.github.javaparser</groupId>
+    <artifactId>javaparser-core</artifactId>
+    <version>3.28.0</version>
+</dependency>
+```
+
+```groovy build.gradle
+implementation 'com.github.javaparser:javaparser-core:3.28.0'
+```
+
+</CodeGroup>
+
+---
+
+## javaparser-symbol-solver-core
+
+Adds JavaSymbolSolver on top of the core parser. Use this when you need to resolve variable types, find method or field declarations, navigate class hierarchies, or answer questions like "what type does this expression evaluate to?" Depends on `javaparser-core`, so you do not need to declare both.
+
+<CodeGroup>
+
+```xml pom.xml
+<dependency>
+    <groupId>com.github.javaparser</groupId>
+    <artifactId>javaparser-symbol-solver-core</artifactId>
+    <version>3.28.0</version>
+</dependency>
+```
+
+```groovy build.gradle
+implementation 'com.github.javaparser:javaparser-symbol-solver-core:3.28.0'
+```
+
+</CodeGroup>
+
+To activate symbol resolution, configure a `SymbolSolver` in `ParserConfiguration` before parsing:
+
+```java
+CombinedTypeSolver typeSolver = new CombinedTypeSolver(
+    new ReflectionTypeSolver(),
+    new JavaParserTypeSolver(new File("src/main/java"))
+);
+StaticJavaParser.getParserConfiguration()
+    .setSymbolResolver(new JavaSymbolSolver(typeSolver));
+```
+
+See [Symbol resolution](/guides/symbol-resolution) for a full walkthrough.
+
+---
+
+## javaparser-core-serialization
+
+Adds JSON serialization and deserialization for the AST. Available since version 3.6.17. Useful when you need to persist a parsed AST, transfer it between services, or inspect it with external tooling. Depends on `javaparser-core`.
+
+<CodeGroup>
+
+```xml pom.xml
+<dependency>
+    <groupId>com.github.javaparser</groupId>
+    <artifactId>javaparser-core-serialization</artifactId>
+    <version>3.28.0</version>
+</dependency>
+```
+
+```groovy build.gradle
+implementation 'com.github.javaparser:javaparser-core-serialization:3.28.0'
+```
+
+</CodeGroup>
+
+See [Serialization](/advanced/serialization) for usage examples.
+
+---
+
+## Java compatibility
+
+JavaParser requires **Java 8 or later** to run. It can parse source written for any Java version from 1.0 through Java 25. To control which language version the parser accepts and validates, set the language level in `ParserConfiguration`:
+
+```java
+StaticJavaParser.getParserConfiguration()
+    .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
+```
+
+See [Java version support](/advanced/java-version-support) for the full list of supported levels and preview-feature options.
+
+---
+
+## Building from source
+
+If you need to build JavaParser from its source:
+
+```bash
+./mvnw clean install
+```
+
+To generate only the packaged JARs without running tests:
+
+```bash
+./mvnw package
+```
+
+---
+
+## Upgrading from 2.x
+
+If you are upgrading from JavaParser 2.5.1 or earlier, the 3.x release introduced breaking API changes. Refer to the [Migration Guide](https://github.com/javaparser/javaparser/wiki/Migration-Guide) on the project wiki before upgrading.
+
+<Warning>
+  The 3.x API is not backward-compatible with 2.x. Review the migration guide before updating the version number in your build file.
+</Warning>

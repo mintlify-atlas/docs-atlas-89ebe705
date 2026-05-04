@@ -1,0 +1,256 @@
+---
+title: "Modifying the AST and generating updated source"
+description: "Add, remove, and change AST nodes in JavaParser — rename methods, add fields, remove imports, insert statements — and print the result as valid Java source."
+---
+
+JavaParser AST nodes are mutable. Every property that you can read you can also set — change a method's name, make a field private, insert a new import, remove an annotation, or add an entire class body. This guide covers the most common mutation patterns and explains how to print the modified tree back to valid Java source.
+
+## Modifying existing nodes
+
+Node properties follow a consistent naming convention: `getName()` / `setName(...)`, `isPublic()` / `setPublic(boolean)`, `getBody()` / `setBody(BlockStmt)`, and so on. You can chain setter calls because all setters return `this`.
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.body.MethodDeclaration;
+
+CompilationUnit cu = StaticJavaParser.parse(
+    "class Greeter { void greet(String name) { System.out.println(name); } }"
+);
+
+// Find and rename the method
+cu.findFirst(MethodDeclaration.class).ifPresent(m -> {
+    m.setName("hello");       // rename
+    m.setPublic(true);        // add public modifier
+    m.setStatic(false);       // ensure not static
+});
+
+System.out.println(cu); // prints the modified class
+```
+
+## Adding nodes
+
+### Adding imports
+
+```java
+import com.github.javaparser.ast.ImportDeclaration;
+
+// Add a regular import
+cu.addImport("java.util.List");
+
+// Add a static import
+cu.addImport("java.util.Collections", true, false);
+
+// Add a wildcard import
+cu.addImport("java.util", false, true);
+```
+
+### Adding methods to a class
+
+```java
+import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
+
+ClassOrInterfaceDeclaration cls = cu
+    .findFirst(ClassOrInterfaceDeclaration.class)
+    .orElseThrow();
+
+// Add a new method from a string fragment
+MethodDeclaration newMethod = cls.addMethod("toString", Modifier.Keyword.PUBLIC);
+newMethod.setType("String");
+newMethod.addAnnotation("Override");
+newMethod.setBody(StaticJavaParser.parseBlock(
+    "{ return \"Greeter[]\"; }"
+));
+```
+
+### Adding fields
+
+```java
+import com.github.javaparser.ast.body.FieldDeclaration;
+
+// Add a private final field
+cls.addField("String", "prefix", Modifier.Keyword.PRIVATE, Modifier.Keyword.FINAL);
+
+// Add a field with an initializer
+cls.addFieldWithInitializer(
+    "int",
+    "maxRetries",
+    StaticJavaParser.parseExpression("3"),
+    Modifier.Keyword.PRIVATE, Modifier.Keyword.STATIC
+);
+```
+
+### Adding statements to a method body
+
+```java
+import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.ExpressionStmt;
+
+MethodDeclaration method = cu.findFirst(MethodDeclaration.class).orElseThrow();
+method.getBody().ifPresent(body -> {
+    // Add a statement at the end of the body
+    body.addStatement(StaticJavaParser.parseStatement(
+        "System.out.println(\"called\");"
+    ));
+
+    // Insert a statement at a specific index
+    body.getStatements().add(0,
+        StaticJavaParser.parseStatement("logger.debug(\"entry\");")
+    );
+});
+```
+
+## Removing nodes
+
+### Removing imports
+
+```java
+// Remove a specific import by name
+cu.getImports().removeIf(i ->
+    i.getNameAsString().equals("java.util.ArrayList")
+);
+```
+
+### Removing methods or fields
+
+```java
+import com.github.javaparser.ast.body.MethodDeclaration;
+
+// Remove every deprecated method
+cu.findAll(MethodDeclaration.class,
+        m -> m.isAnnotationPresent("Deprecated"))
+    .forEach(m -> m.remove());
+```
+
+### Removing statements
+
+```java
+import com.github.javaparser.ast.stmt.AssertStmt;
+
+// Strip all assert statements (useful for production builds)
+cu.findAll(AssertStmt.class).forEach(a -> a.remove());
+```
+
+## Replacing nodes with ModifierVisitor
+
+For systematic transformations — replacing all occurrences of a pattern — use `ModifierVisitor`. Override a `visit()` method and return the replacement node (or `null` to delete).
+
+```java
+import com.github.javaparser.ast.expr.IntegerLiteralExpr;
+import com.github.javaparser.ast.expr.NameExpr;
+import com.github.javaparser.ast.visitor.ModifierVisitor;
+import com.github.javaparser.ast.visitor.Visitable;
+
+// Replace the magic number 42 with the named constant ANSWER
+class MagicNumberReplacer extends ModifierVisitor<Void> {
+
+    @Override
+    public Visitable visit(IntegerLiteralExpr n, Void arg) {
+        if (n.asInt() == 42) {
+            return new NameExpr("ANSWER");
+        }
+        return super.visit(n, arg);
+    }
+}
+
+cu.accept(new MagicNumberReplacer(), null);
+```
+
+## Printing the modified source
+
+After modifying the AST, call `cu.toString()` or use an explicit printer.
+
+### DefaultPrettyPrinter (reformats everything)
+
+```java
+import com.github.javaparser.printer.DefaultPrettyPrinter;
+
+String reformatted = new DefaultPrettyPrinter().print(cu);
+System.out.println(reformatted);
+```
+
+The pretty printer normalises all whitespace and formatting. Use it when you don't care about preserving original style.
+
+### LexicalPreservingPrinter (minimal diff)
+
+If you want to preserve the original formatting in unchanged regions, set up `LexicalPreservingPrinter` **before** making any changes:
+
+```java
+import com.github.javaparser.printer.lexicalpreservation.LexicalPreservingPrinter;
+
+// Must be called before any modifications
+LexicalPreservingPrinter.setup(cu);
+
+// Make modifications
+cu.findAll(MethodDeclaration.class)
+  .forEach(m -> m.setPublic(true));
+
+// Print with original whitespace preserved in unchanged sections
+String result = LexicalPreservingPrinter.print(cu);
+System.out.println(result);
+```
+
+<Note>
+  `LexicalPreservingPrinter.setup()` must be called on a freshly parsed `CompilationUnit` before any AST mutations. If you call it after making changes, the internal baseline will be out of sync. Alternatively, enable it via `ParserConfiguration.setLexicalPreservationEnabled(true)` so it is set up automatically after each parse.
+</Note>
+
+## Saving changes back to disk
+
+Use `SourceRoot` to parse, modify, and save many files:
+
+```java
+import com.github.javaparser.utils.SourceRoot;
+import com.github.javaparser.ParseResult;
+import com.github.javaparser.ast.CompilationUnit;
+import java.nio.file.Paths;
+
+SourceRoot root = new SourceRoot(Paths.get("src/main/java"));
+
+root.parse("", "com/example/MyClass.java", new SourceRoot.Callback() {
+    @Override
+    public Result process(Path localPath, Path absolutePath,
+                          ParseResult<CompilationUnit> result) {
+        result.getResult().ifPresent(cu -> {
+            // Modify the AST
+            cu.findAll(MethodDeclaration.class)
+              .forEach(m -> m.setPublic(true));
+        });
+        return Result.SAVE; // write back to disk
+    }
+});
+```
+
+## Complete example: adding a toString method
+
+```java
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Modifier;
+import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.FieldDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.printer.DefaultPrettyPrinter;
+import java.util.stream.Collectors;
+
+CompilationUnit cu = StaticJavaParser.parse(
+    "public class Point { private int x; private int y; }"
+);
+
+ClassOrInterfaceDeclaration cls =
+    cu.findFirst(ClassOrInterfaceDeclaration.class).orElseThrow();
+
+// Build a toString body from the field names
+String body = cls.findAll(FieldDeclaration.class).stream()
+    .flatMap(f -> f.getVariables().stream())
+    .map(v -> "\"" + v.getNameAsString() + "=\" + " + v.getNameAsString())
+    .collect(Collectors.joining(" + \", \" + ",
+        "{ return \"Point[\" + ", " + \"]\"; }"));
+
+MethodDeclaration ts = cls.addMethod("toString", Modifier.Keyword.PUBLIC);
+ts.setType("String");
+ts.addAnnotation("Override");
+ts.setBody(StaticJavaParser.parseBlock(body));
+
+System.out.println(new DefaultPrettyPrinter().print(cu));
+```
